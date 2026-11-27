@@ -1650,8 +1650,14 @@ $.ajaxSetup({
     var diferenciaDias = document.getElementById("diferencia_dias_id").value;
     if(medico_id == 11 && diferenciaDias < 0) {
       var dias = diferenciaDias * -1;
-      document.getElementById("modalMensajeTitulo").innerHTML = "Aviso";
-      document.getElementById("modalMensajeTexto").innerHTML = "No hay turnos disponibles en este momento. En "+dias+" dias, se habilitaran nuevos turnos. Por favor, intente obtener un turno en "+dias+" dias. Muchas Gracias.";
+      // Mostramos la fecha en que se habilitan los turnos en vez de la cantidad de días
+      var fechaHabilitacion = new Date();
+      fechaHabilitacion.setDate(fechaHabilitacion.getDate() + dias);
+      var fechaTexto = fechaHabilitacion.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+      document.getElementById("modalMensajeTitulo").innerHTML = "Agenda completa";
+      document.getElementById("modalMensajeTexto").innerHTML = "Por el momento todos los turnos disponibles ya fueron reservados.<br><br>"
+        + "Los próximos turnos se habilitan a partir del <b>" + fechaTexto + "</b>. "
+        + "Te invitamos a ingresar ese día para reservar el tuyo.<br><br>¡Muchas gracias por tu paciencia!";
       $("#modalMensaje").modal();
     }    
   }
