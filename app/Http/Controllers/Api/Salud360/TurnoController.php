@@ -400,8 +400,10 @@ class TurnoController extends Salud360Controller
 
     /**
      * Valida el `tipo_turno` explícito de una reserva contra el horario de la plantilla semanal de ese slot
-     * (mismo médico, consultorio, día y hora, activo y vigente en la fecha). Si la fecha tiene fecha especial
-     * (`fechas_agregadas`), la plantilla no rige ese día y no hay nada que validar. Sin tipo explícito no
+     * (mismo médico, consultorio, día y hora, activo y vigente en la fecha). Si la fecha tiene una fecha especial
+     * que reemplaza el horario (`fechas_agregadas.reemplaza = 1`), la plantilla no rige ese día y no hay nada que
+     * validar; si la fecha especial suma horarios, la plantilla sigue rigiendo (un horario solo agregado no tiene
+     * filas de plantilla y no se valida). Sin tipo explícito no
      * consulta nada. Las reglas están en TipoEnReservaReglas::paraTurno (con los tipos habilitados del médico, para
      * el 1 de la app publicada).
      *
@@ -414,7 +416,7 @@ class TurnoController extends Salud360Controller
         if ($tipoPedido === null || !Schema::hasColumn('horario_medicos', 'tipo_turno')) {
             return ['padre' => null];
         }
-        if ($this->agenda->checkFechaAgregada($medicoId, $consultorio, $fecha) !== -1) {
+        if ($this->agenda->fechaAgregadaReemplaza($medicoId, $consultorio, $fecha)) {
             return ['padre' => null];
         }
         $filas = DB::table('horario_medicos')

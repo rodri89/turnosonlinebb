@@ -710,6 +710,8 @@ Route::post('/actualizar_listado_nuevo_horario', 'MedicoController@actualizarLis
 
 Route::post('/actualizar_listado_horarios_fecha', 'MedicoController@actualizarListadoHorariosFecha')->name('actualizarlistadohorariosfecha');
 
+Route::post('/actualizar_reemplaza_fecha_agregada', 'MedicoController@actualizarReemplazaFechaAgregada')->name('actualizarreemplazafechaagregada');
+
 Route::post('/actualizar_listado_horarios_fecha_eliminar', 'MedicoController@actualizarListadoHorariosFechaEliminar')->name('actualizarlistadohorariosfechaeliminar');
 Route::get('/cancelaturno/{id}', 'TurnoController@cancelaTurno')->name('cancelaturno');
 Route::get('/cancelarturno/{id}', 'TurnoController@cancelaTurno');

@@ -1693,17 +1693,8 @@ class SecretariaController extends Controller
         $turnos = $this->filtrarVigenciaTurnos($turnos, $fechaSolicitada);
 
                 // nuevo agregar fecha
-        $fechaId = $this->checkFechaAgregada($medico_id, $consultorio_id, $fechaSolicitada);
-        if($fechaId != -1) {            
-            $turnos = DB::table('horarios_medicos_agregados')
-                        ->where('horarios_medicos_agregados.fecha_agregada_id',$fechaId)
-                        ->where('horarios_medicos_agregados.medico',$medico_id)
-                        ->where('horarios_medicos_agregados.consultorio', $consultorio_id)
-                        ->where('horarios_medicos_agregados.dia', $diaSeleccionado)
-                        ->where('horarios_medicos_agregados.activo', 1)                        
-                        ->orderBy('horarios_medicos_agregados.horario')
-                        ->get();        
-        }       
+        // Fecha agregada: sus horarios se suman a los del día (o los reemplazan si la fecha tiene reemplaza = 1)
+        $turnos = \App\Helpers\FechaAgregadaHelper::aplicar($turnos, $medico_id, $consultorio_id, $diaSeleccionado, $fechaSolicitada);       
         // nuevo agregar fecha fin
 
         $turnosRegistrados = DB::table('turno_registrados')                       
@@ -1796,17 +1787,8 @@ class SecretariaController extends Controller
         $turnos = $this->filtrarVigenciaTurnos($turnos, $fechaSolicitada);
 
 		        // nuevo agregar fecha
-        $fechaId = $this->checkFechaAgregada($medico_id, $consultorio_id, $fechaSolicitada);
-        if($fechaId != -1) {            
-            $turnos = DB::table('horarios_medicos_agregados')
-                        ->where('horarios_medicos_agregados.fecha_agregada_id',$fechaId)
-                        ->where('horarios_medicos_agregados.medico',$medico_id)
-                        ->where('horarios_medicos_agregados.consultorio', $consultorio_id)
-                        ->where('horarios_medicos_agregados.dia', $diaSeleccionado)
-                        ->where('horarios_medicos_agregados.activo', 1)                        
-                        ->orderBy('horarios_medicos_agregados.horario')
-                        ->get();        
-        }       
+        // Fecha agregada: sus horarios se suman a los del día (o los reemplazan si la fecha tiene reemplaza = 1)
+        $turnos = \App\Helpers\FechaAgregadaHelper::aplicar($turnos, $medico_id, $consultorio_id, $diaSeleccionado, $fechaSolicitada);       
         // nuevo agregar fecha fin                        
 
         $turnosRegistrados = DB::table('turno_registrados')
@@ -4324,17 +4306,8 @@ class SecretariaController extends Controller
 	        }
 
 	        // nuevo agregar fecha
-	        $fechaId = $this->checkFechaAgregada($medico_id, $consultorio->id, $fecha);
-	        if($fechaId != -1 && $turnos->count() == 0) {            
-	            $turnos = DB::table('horarios_medicos_agregados')
-	                        ->where('horarios_medicos_agregados.fecha_agregada_id',$fechaId)
-	                        ->where('horarios_medicos_agregados.medico',$medico_id)
-	                        ->where('horarios_medicos_agregados.consultorio', $consultorio->id)
-	                        ->where('horarios_medicos_agregados.dia', $diaSeleccionado)
-	                        ->where('horarios_medicos_agregados.activo', 1)                        
-	                        ->orderBy('horarios_medicos_agregados.horario')
-	                        ->get();        
-	        }   
+	        // Fecha agregada: sus horarios se suman a los del día (o los reemplazan si la fecha tiene reemplaza = 1)
+	        $turnos = \App\Helpers\FechaAgregadaHelper::aplicar($turnos, $medico_id, $consultorio->id, $diaSeleccionado, $fecha);   
 
 	        $turnosRegistrados = DB::table('turno_registrados')
 	                        ->where('turno_registrados.medico',$medico->id)

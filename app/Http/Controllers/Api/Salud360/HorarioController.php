@@ -76,7 +76,13 @@ class HorarioController extends Salud360Controller
                 ->map(function ($h) { return ['id' => (int) $h->id, 'horario' => $h->horario, 'doble' => (int) $h->doble]; })
                 ->values()
                 ->all();
-            $especiales[] = ['id' => (int) $f->id, 'fecha' => $f->fecha, 'dia' => (int) $f->dia, 'horarios' => $horarios];
+            $especiales[] = [
+                'id' => (int) $f->id,
+                'fecha' => $f->fecha,
+                'dia' => (int) $f->dia,
+                'reemplaza' => !empty($f->reemplaza),
+                'horarios' => $horarios,
+            ];
         }
 
         return $this->ok([
@@ -195,8 +201,10 @@ class HorarioController extends Salud360Controller
     }
 
     /**
-     * POST /api/salud360/horarios/fecha-especial  {medico_id, fecha, horarios: ["09:00", ...]}
-     * Crea (o completa) una fecha especial que reemplaza la plantilla semanal ese día.
+     * POST /api/salud360/horarios/fecha-especial  {medico_id, fecha, horarios: ["09:00", ...], [reemplaza=false]}
+     * Crea (o completa) una fecha especial. Sus horarios se suman a la plantilla semanal de ese día; con
+     * `reemplaza` = true ese día solo rigen los horarios de la fecha especial. Si no viene `reemplaza`, una
+     * fecha existente conserva el valor que tenía.
      */
     public function guardarFechaEspecial(Request $request)
     {
@@ -231,6 +239,10 @@ class HorarioController extends Salud360Controller
             $fa->dia = $dia;
             $fa->save();
         }
+        if ($request->has('reemplaza') && Schema::hasColumn('fechas_agregadas', 'reemplaza')) {
+            $fa->reemplaza = filter_var($request->input('reemplaza'), FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
+            $fa->save();
+        }
         $creados = [];
         foreach ($horarios as $h) {
             $ya = DB::table('horarios_medicos_agregados')
@@ -251,7 +263,11 @@ class HorarioController extends Salud360Controller
             $ha->save();
             $creados[] = ['id' => (int) $ha->id, 'horario' => $h];
         }
-        return $this->ok(['fecha_especial_id' => (int) $fa->id, 'creados' => $creados], 201);
+        return $this->ok([
+            'fecha_especial_id' => (int) $fa->id,
+            'reemplaza' => !empty($fa->reemplaza),
+            'creados' => $creados,
+        ], 201);
     }
 
     /**

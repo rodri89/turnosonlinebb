@@ -25,6 +25,7 @@
 <div>
     <h3>Administrar Horarios</h3>
     <label>En esta sección podrá agregar dias puntuales y horarios para ese día.</label>
+    <br><small>Los horarios agregados se suman a los horarios habituales de ese día. Si ese día el especialista atiende en otro horario, tildá "Reemplaza horario" en la fecha: ese día solo se ofrecerán los horarios agregados.</small>
 
     <div class="row">
         <div class="col-md-4">
@@ -59,6 +60,7 @@
                    <thead>
                       <tr>
                         <th class="editText" scope="col">Fecha</th>                          
+                        <th class="editText" scope="col" title="Si está tildado, ese día solo rigen los horarios agregados. Si no, se suman a los horarios habituales.">Reemplaza horario</th>
                         <th class="editText" scope="col">Eliminar</th>
                       </tr>
                     </thead>
@@ -203,9 +205,20 @@
     function actualizarTabla(data) {
         $("#tabla_fechas").find("tr:gt(0)").remove();
         for (i = 0; i < data.listadoFechas.length; i++) {
-            var nuevaFecha = '<tr><td><button onclick="mostrarHorariosFecha('+data.listadoFechas[i].id+')" class="sinBackground">'+data.listadoFechas[i].fecha+'</button></td><td><button onclick="modalEliminarFecha('+data.listadoFechas[i].id+')" class="rodri_button_cancelar_no">X</button></td></tr>';
+            var checkedReemplaza = (data.listadoFechas[i].reemplaza == 1) ? ' checked' : '';
+            var nuevaFecha = '<tr><td><button onclick="mostrarHorariosFecha('+data.listadoFechas[i].id+')" class="sinBackground">'+data.listadoFechas[i].fecha+'</button></td><td><input type="checkbox" onchange="actualizarReemplaza('+data.listadoFechas[i].id+', this.checked)"'+checkedReemplaza+'></td><td><button onclick="modalEliminarFecha('+data.listadoFechas[i].id+')" class="rodri_button_cancelar_no">X</button></td></tr>';
             $('#fechas-list').append(nuevaFecha); 
         }
+    }
+
+    // Fecha agregada: tildado = ese día solo rigen los horarios agregados; destildado = se suman a los habituales
+    function actualizarReemplaza(fechaId, reemplaza) {
+        $.ajax({
+           type:'POST',
+           dataType:'JSON',
+           url:'/actualizar_reemplaza_fecha_agregada',
+           data:{fechaId: fechaId, reemplaza: reemplaza ? 1 : 0, _token: '{{csrf_token()}}'}
+        });
     }
 
     function registrarNuevoHorario() {
@@ -214,7 +227,8 @@
         var fecha = document.getElementById("dia").value;
         var hora = document.getElementById("hora").value;
         var min = document.getElementById("min").value;
-        var horario = hora+":"+min;
+        // Siempre HH:MM ("14:0" no coincidiría con "14:00" del horario habitual)
+        var horario = String(hora).padStart(2, '0')+":"+String(min).padStart(2, '0');
 
         $.ajax({
            type:'POST',

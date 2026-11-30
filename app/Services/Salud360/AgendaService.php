@@ -2,6 +2,7 @@
 
 namespace App\Services\Salud360;
 
+use App\Helpers\FechaAgregadaHelper;
 use App\HorarioMedico;
 use App\MedicoPaciente;
 use App\PacienteSecretaria;
@@ -168,6 +169,18 @@ class AgendaService
         return $f === null ? -1 : (int) $f->id;
     }
 
+    /** true si esa fecha tiene una fecha especial que reemplaza la plantilla (en vez de sumarle horarios). */
+    public function fechaAgregadaReemplaza($medicoId, $consultorioId, $fecha)
+    {
+        $f = DB::table('fechas_agregadas')
+            ->where('medico', $medicoId)
+            ->where('consultorio', $consultorioId)
+            ->where('fecha', $fecha)
+            ->where('activo', 1)
+            ->first();
+        return $f !== null && !empty($f->reemplaza);
+    }
+
     /**
      * Filtra horarios semanales por vigencia (valido_desde / valido_hasta).
      * Si la tabla no tiene las columnas, no filtra.
@@ -226,16 +239,10 @@ class AgendaService
             $turnos = $this->filtrarVigencia($q->orderBy('horario')->get(), $fecha);
         }
 
-        $fechaId = $this->checkFechaAgregada($medicoId, $consultorioId, $fecha);
-        if ($fechaId !== -1) {
-            $turnos = DB::table('horarios_medicos_agregados')
-                ->where('fecha_agregada_id', $fechaId)
-                ->where('medico', $medicoId)
-                ->where('consultorio', $consultorioId)
-                ->where('dia', $dia)
-                ->where('activo', 1)
-                ->orderBy('horario')
-                ->get();
+        // Fecha agregada: sus horarios se suman a la plantilla (o la reemplazan con reemplaza = 1).
+        // Son horarios presenciales: no se mezclan con la agenda de videollamada.
+        if ($tipoTurno === null || (int) $tipoTurno !== self::TIPO_TURNO_VIDEOLLAMADA) {
+            $turnos = FechaAgregadaHelper::aplicar($turnos, $medicoId, $consultorioId, $dia, $fecha);
         }
         return $turnos;
     }
@@ -416,17 +423,8 @@ class AgendaService
         }
         $turnos = $this->filtrarVigencia($q->orderBy('horario', 'asc')->get(), $fecha);
 
-        $fechaId = $this->checkFechaAgregada($medicoId, $consultorioId, $fecha);
-        if ($fechaId !== -1) {
-            $turnos = DB::table('horarios_medicos_agregados')
-                ->where('fecha_agregada_id', $fechaId)
-                ->where('medico', $medicoId)
-                ->where('consultorio', $consultorioId)
-                ->where('dia', $dia)
-                ->where('activo', 1)
-                ->orderBy('horario')
-                ->get();
-        }
+        // Fecha agregada: se suma a la plantilla (o la reemplaza con reemplaza = 1).
+        $turnos = FechaAgregadaHelper::aplicar($turnos, $medicoId, $consultorioId, $dia, $fecha);
         $registrados = $this->turnosRegistradosDelDia($medicoId, $consultorioId, $dia, $fecha, $tipoTurno, true);
         return $this->marcarLibresDobles($turnos, $registrados);
     }
