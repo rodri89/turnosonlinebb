@@ -439,7 +439,17 @@ class TurnoPagoIntentService
             app(\App\Http\Controllers\TurnoController::class)->vincularSecretariaPaciente($intent->paciente_id, $intent->consultorio_id);
         });
 
-        return TurnoRegistrado::find($intent->turno_registrado_id);
+        $turnoConfirmado = TurnoRegistrado::find($intent->turno_registrado_id);
+        // Módulo 14 (un solo turno vigente): el pago aprobado confirma el turno nuevo y cancela los anteriores
+        if ($turnoConfirmado) {
+            try {
+                app(\App\Http\Controllers\TurnoController::class)->cancelarTurnosPreviosPorNuevo($turnoConfirmado);
+            } catch (\Exception $e) {
+                \Log::error('Cancelar turnos previos tras pago '.$intent->id.': '.$e->getMessage());
+            }
+        }
+
+        return $turnoConfirmado;
     }
 
     protected function createTurnoConfirmadoDesdeIntent(TurnoPagoIntent $intent, $paymentId)

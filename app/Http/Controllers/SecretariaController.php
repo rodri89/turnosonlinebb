@@ -2805,7 +2805,7 @@ class SecretariaController extends Controller
                             ->make(true);
 	}
 
-	public function usersList(){
+	public function usersList(Request $request){
 		$usuario_actual = \Auth::user(); //obtengo los datos del usuario en sesion
 		$usuario_id = $usuario_actual->id;		
 		$secretaria = DB::table('secretarias')->where('user_id', $usuario_id)->first();	
@@ -2813,15 +2813,28 @@ class SecretariaController extends Controller
 									->where('secretaria_id', $secretaria->id)
 									->where('activo', 1)->first();
 		$consultorio_id = $secretaria_consultorios->consultorio_id;
+		// desactivados = 1: pacientes que la secretaria desactivó (no aparecen en los listados normales)
+		$desactivados = ($request->get('desactivados') == 1);
 
         $users = DB::table('pacientes')                                
                                 ->join('paciente_secretarias','paciente_secretarias.paciente','=','pacientes.id')            
                                 ->select('pacientes.*')                                
                                 ->where('paciente_secretarias.consultorio',$consultorio_id)   
                                 ->where('pacientes.dni','!=', 99999)                         
-                                ->where('pacientes.activo', 1) 
-                                ->where('paciente_secretarias.activo', 1)                                 
-                                ->orderby('pacientes.apellido');   
+                                ->where('pacientes.activo', 1);
+        if($desactivados) {
+        	$users->where('paciente_secretarias.activo', 0)
+        		  ->whereNotExists(function($q) use ($consultorio_id) {
+        		  	  $q->select(DB::raw(1))->from('paciente_secretarias as ps_activa')
+        		  	    ->whereColumn('ps_activa.paciente', 'pacientes.id')
+        		  	    ->where('ps_activa.consultorio', $consultorio_id)
+        		  	    ->where('ps_activa.activo', 1);
+        		  })
+        		  ->distinct();
+        } else {
+        	$users->where('paciente_secretarias.activo', 1);
+        }
+        $users->orderby('pacientes.apellido');   
 		 
 		return datatables()->of($users)
     					   ->addIndexColumn()
@@ -2830,9 +2843,13 @@ class SecretariaController extends Controller
 			                    $btn = "<a onclick='verDatosPaciente($val)' style='text-decoration: underline; cursor: pointer;'>$val</a>";                               
 			                    return $btn;
 			                })
-    					   ->addColumn('action', function($row){        					   	   
+    					   ->addColumn('action', function($row) use ($desactivados){        					   	   
     					   	   $val = $row->dni;
+    					   	   if($desactivados) {
+    					   	   	   return "<button onclick='cambiarEstadoPaciente($row->id, 1)' class='rodri_button_aceptar_si'>Activar</button>";
+    					   	   }
 	                           $btn = "<button onclick=darTurno($val) class='rodri_button_aceptar_si'>...</button>";
+	                           $btn .= " <button onclick='cambiarEstadoPaciente($row->id, 0)' class='rodri_button_cancelar_no' title='Desactivar: deja de aparecer en los listados de pacientes'>Desactivar</button>";
  		                       return $btn;
 		                    })
 		                    ->rawColumns(['dni','action'])
@@ -2840,6 +2857,29 @@ class SecretariaController extends Controller
 	}
 
 
+
+	/**
+	 * Activa (1) o desactiva (0) al paciente en el consultorio de la secretaria (paciente_secretarias.activo).
+	 * Desactivado no aparece en los listados de pacientes de la secretaria; sus turnos e historial no se tocan.
+	 */
+	public function cambiarEstadoPaciente(Request $request){
+		$secretaria = DB::table('secretarias')->where('user_id', \Auth::id())->first();
+		$secretaria_consultorios = DB::table('secretaria_consultorios')
+									->where('secretaria_id', $secretaria->id)
+									->where('activo', 1)->first();
+		$paciente = Paciente::find($request->paciente_id);
+		if($paciente == null || $secretaria_consultorios == null) {
+			return response()->json(array('response'=>0), 404);
+		}
+		$activo = ((int) $request->activo == 1) ? 1 : 0;
+
+		DB::table('paciente_secretarias')
+			->where('paciente', $paciente->id)
+			->where('consultorio', $secretaria_consultorios->consultorio_id)
+			->update(['activo'=>$activo, 'updated_at'=>now()]);
+
+		return response()->json(array('response'=>1, 'activo'=>$activo));
+	}
 
 	public function listadoPacientes(){
 		$usuario_actual = \Auth::user(); //obtengo los datos del usuario en sesion

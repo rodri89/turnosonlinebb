@@ -924,6 +924,24 @@ $.ajaxSetup({
     return moduloDiferencialObraSocialActivo && !!confirmDiferencialOs && !!confirmDiferencialOs.encontrado;
   }
 
+  /**
+   * Módulo 14 (un solo turno vigente): si el paciente ya tiene turnos vigentes con el médico, se le avisa que
+   * al confirmar el nuevo se cancelan. Guarda la lista para confirmarTurno().
+   */
+  function textoHtmlTurnosPrevios(turnosPrevios) {
+    window.turnosPreviosACancelar = turnosPrevios || [];
+    if (window.turnosPreviosACancelar.length === 0) {
+      return '';
+    }
+    var detalle = window.turnosPreviosACancelar.map(function(t) {
+      return '<b>' + t.fecha + '</b> a las <b>' + t.horario + ' hs</b>';
+    }).join(', ');
+    var plural = window.turnosPreviosACancelar.length > 1;
+    return "<br><br><span class='letrasrojo'><b>Atención:</b> usted ya tiene " + (plural ? "turnos" : "un turno") +
+      " con este especialista el " + detalle + ". Al confirmar este nuevo turno, " +
+      (plural ? "esos turnos serán cancelados" : "ese turno será cancelado") + ".</span>";
+  }
+
   function textoHtmlDiferencialObraSocialConfirm() {
     if(debeMostrarDiferencialObraSocial() === false) {
       return '';
@@ -983,6 +1001,7 @@ $.ajaxSetup({
                 modalConfirmar_texto += extraMensaje;
                 modalConfirmar_texto += textoHtmlDiferencialObraSocialConfirm();
 
+                modalConfirmar_texto += textoHtmlTurnosPrevios(data.turnosPrevios);
                 document.getElementById("modalConfirmar_texto").innerHTML = modalConfirmar_texto;
                 
                 document.getElementById("modalTurnoOk_fecha_seleccionada").innerHTML = "<b>Fecha: </b>" + fecha;
@@ -1082,7 +1101,7 @@ $.ajaxSetup({
   window.turnoRequierePago = false;
   window.horarioPagoPendiente = null;
 
-  function mostrarModalPreviewPago(horario, importeReserva) {
+  function mostrarModalPreviewPago(horario, importeReserva, turnosPrevios) {
     var paciente_id = document.getElementById("paciente_id").value;
     var medico_id = document.getElementById("medico_id").value;
     var fechaTurno = document.getElementById("fecha_seleccionada").value;
@@ -1093,7 +1112,8 @@ $.ajaxSetup({
     document.getElementById("modalConfirmar_texto").innerHTML =
       "Para confirmar su turno el <b>" + fecha + "</b> a las <b>" + horario + " hs</b> " +
       "debe abonar la reserva online de <b>$" + formatearNumero(importeFmt) + "</b>. " +
-      "Será redirigido a Mercado Pago al continuar.";
+      "Será redirigido a Mercado Pago al continuar." +
+      textoHtmlTurnosPrevios(turnosPrevios);
 
     document.getElementById("turno_id").value = '';
     window.horarioPagoPendiente = horario;
@@ -1220,6 +1240,7 @@ $.ajaxSetup({
                 modalConfirmar_texto += extraMensaje;
                 modalConfirmar_texto += textoHtmlDiferencialObraSocialConfirm();
 
+                modalConfirmar_texto += textoHtmlTurnosPrevios(data.turnosPrevios);
                 document.getElementById("modalConfirmar_texto").innerHTML = modalConfirmar_texto;
                 
                 document.getElementById("modalTurnoOk_fecha_seleccionada").innerHTML = "<b>Fecha: </b>" + fecha;
@@ -1342,7 +1363,7 @@ $.ajaxSetup({
               $('#modalTurnoFail4').modal();                  
             }
             if(data.turnoRegistrado == 5){                      
-              $('#modalTurnoFail5').modal();                  
+              mostrarModalTurnoFail5(data.turnosVigentes);
             }
             if(data.turnoRegistrado == 6){
               document.getElementById('modalTurnoFailMP_texto').innerText = data.message || 'Debe completar el pago online.';
@@ -1376,7 +1397,7 @@ $.ajaxSetup({
           return;
         }
         if (preview.requires_payment) {
-          mostrarModalPreviewPago(horario, preview.importe_reserva);
+          mostrarModalPreviewPago(horario, preview.importe_reserva, preview.turnos_previos);
           return;
         }
         ejecutarRegistrarTurno(horario);
@@ -1413,6 +1434,17 @@ $.ajaxSetup({
     var especialidad_id = document.getElementById("especialidad_id").value;  
     var medico_id = document.getElementById("medico_id").value;
     var turno_id = document.getElementById("turno_id").value;    
+
+    // Módulo 14: al confirmar el turno nuevo se cancelan los turnos vigentes anteriores con este médico
+    if (window.turnosPreviosACancelar && window.turnosPreviosACancelar.length > 0) {
+      $.ajax({
+        type:'POST',
+        dataType:'JSON',
+        url:'/confirmar_turno_reemplaza_previos',
+        data:{turno_id: turno_id, paciente_id: document.getElementById("paciente_id").value, _token: '{{csrf_token()}}'}
+      });
+      window.turnosPreviosACancelar = [];
+    }
 
     // TEMPORALMENTE DESHABILITADO: Abrir calendario cuando se confirma el modal
     // console.log('🔍 Verificando calendarReminderUrl:', window.calendarReminderUrl);
@@ -1540,6 +1572,7 @@ $.ajaxSetup({
 
 
   function cancelarTurno() {
+    window.turnosPreviosACancelar = [];
     if (window.turnoRequierePago) {
       cancelarPagoPendienteAlmacenado();
       window.turnoRequierePago = false;

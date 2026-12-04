@@ -4524,6 +4524,7 @@ class MedicoController extends Controller
         $mostrarDosCheck = $request->input('mostrarDos', 0);
         $cobroTurnosMpCheck = $request->input('cobroTurnosMp', 0);
         $diferencialObraSocialCheck = $request->input('diferencialObraSocial', 0); // modulo 13
+        $unTurnoVigenteCheck = $request->input('unTurnoVigente', 0); // modulo 14
 
         $moduloActivarPacienteExiste = $this->moduloExiste($medico_id, 1);
         if($activarPacienteCheck == 1){    
@@ -4645,6 +4646,16 @@ class MedicoController extends Controller
         } else {
             if($moduloDiferencialObraSocial->count()>0)
                 $this->eliminarModulo($moduloDiferencialObraSocial[0]->id);
+        }
+
+        // modulo 14: un solo turno vigente (al sacar un turno online se cancelan los anteriores)
+        $moduloUnTurnoVigente = $this->moduloExiste($medico_id, 14);
+        if((int)$unTurnoVigenteCheck == 1){
+            if($moduloUnTurnoVigente->count()==0)
+                $this->agregarModulo($medico_id, 14);
+        } else {
+            if($moduloUnTurnoVigente->count()>0)
+                $this->eliminarModulo($moduloUnTurnoVigente[0]->id);
         }
 
         return response()->json(array('response'=>11));

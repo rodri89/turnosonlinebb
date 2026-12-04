@@ -46,6 +46,8 @@ class TurnoController extends Controller
     /** Mostrar a pacientes solo el par de turnos vigente (ventana de 2 slots consecutivos). */
     const MODULO_MOSTRAR_DOS = 11;
     const MODULO_COBRO_TURNOS_MP = 12;
+    /** Al sacar un turno online, se cancelan los turnos vigentes anteriores del paciente con ese médico. */
+    const MODULO_UN_TURNO_VIGENTE = 14;
 
     public function getMensajeMedicoEspecial(Request $request)
     {
@@ -3069,6 +3071,7 @@ class TurnoController extends Controller
                     'horario'=>$horario1,
                     'turno_id'=>$turnoRegistrado->id, 
                     'esVideollamada'=>0,
+                    'turnosPrevios' => $this->resumenTurnosPreviosACancelar($paciente_id, $medico_id, $turnoRegistrado->id),
                     'calendar_event_added' => $calendarEventAdded,
                     'google_calendar_reminder_url' => ($googleCalendarUrls && isset($googleCalendarUrls['reminder'])) ? $googleCalendarUrls['reminder'] : null, // URL del recordatorio (día anterior)
                     'google_calendar_turno_url' => ($googleCalendarUrls && isset($googleCalendarUrls['turno'])) ? $googleCalendarUrls['turno'] : null, // URL del turno
@@ -3255,10 +3258,15 @@ class TurnoController extends Controller
                     return response()->json(array('turnoRegistrado'=>'4'));                
             } */
 
-            if($consultorio_id == 6) { // patricia sosa
+            // con el módulo 14 el turno vigente no bloquea: se cancela al confirmar el nuevo
+            if($consultorio_id == 6 && $this->moduloActivo($medico_id, self::MODULO_UN_TURNO_VIGENTE) != 1) { // patricia sosa
                 $vts = $this->validarTurnosPosteriores($paciente_id, $fechaTurno, $medico_id, $consultorio_id);
                 if($vts > 0)
-                    return response()->json(array('turnoRegistrado'=>'5'));                
+                    return response()->json(array(
+                        'turnoRegistrado'=>'5',
+                        // el paciente puede cancelarlos desde el mismo aviso
+                        'turnosVigentes'=>$this->turnosVigentesParaCancelar($paciente_id, $medico_id),
+                    ));                
             } 
 
             if($checkTurno2 && $tipoTurno == 1){        
@@ -3350,6 +3358,7 @@ class TurnoController extends Controller
                         'horario'=>$horario,
                         'turno_id'=>$registrarTurno->id,
                         'esVideollamada'=>$esVideollamada,
+                        'turnosPrevios' => $this->resumenTurnosPreviosACancelar($paciente_id, $medico_id, $registrarTurno->id),
                         'calendar_event_added' => $calendarEventAdded,
                         'google_calendar_reminder_url' => ($googleCalendarUrls && isset($googleCalendarUrls['reminder']) && !empty($googleCalendarUrls['reminder'])) ? $googleCalendarUrls['reminder'] : null, // URL del recordatorio (día anterior)
                         'google_calendar_turno_url' => ($googleCalendarUrls && isset($googleCalendarUrls['turno'])) ? $googleCalendarUrls['turno'] : null, // URL del turno
@@ -3617,6 +3626,139 @@ class TurnoController extends Controller
             $i++;
          }
          return json_encode($data);
+    }
+
+    /**
+     * Turnos presenciales vigentes (fecha de hoy en adelante) del paciente con el médico, anteriores al
+     * turno $antesDeTurnoId (los turnos de una misma reserva —p. ej. el par de un primer control doble—
+     * se crean después del primero, así que quedan afuera).
+     */
+    public function turnosPreviosVigentes($pacienteId, $medicoId, $antesDeTurnoId = null)
+    {
+        date_default_timezone_set('America/Argentina/Buenos_Aires');
+        $q = DB::table('turno_registrados')
+            ->where('paciente', $pacienteId)
+            ->where('medico', $medicoId)
+            ->where('activo', 1)
+            ->where('fechaTurno', '>=', date('Y-m-d'));
+        if ($antesDeTurnoId !== null) {
+            $q->where('id', '<', $antesDeTurnoId);
+        }
+        return $q->orderBy('fechaTurno')->orderBy('horario')->get();
+    }
+
+    /** [{fecha: dd/mm/aaaa, horario}] de los turnos que se cancelarían (uno por día, para el aviso al paciente). */
+    public function resumenTurnosPreviosACancelar($pacienteId, $medicoId, $antesDeTurnoId = null)
+    {
+        if ($this->moduloActivo($medicoId, self::MODULO_UN_TURNO_VIGENTE) != 1) {
+            return [];
+        }
+        return $this->turnosPreviosVigentes($pacienteId, $medicoId, $antesDeTurnoId)
+            ->groupBy('fechaTurno')
+            ->map(function ($turnosDia, $fecha) {
+                $f = explode('-', $fecha);
+                return ['fecha' => $f[2].'/'.$f[1].'/'.$f[0], 'horario' => $turnosDia->first()->horario];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Módulo 14: cancela los turnos vigentes anteriores del paciente con el médico del turno nuevo,
+     * igual que cuando el paciente cancela (Google Calendar, reembolso de la reserva si corresponde).
+     * Devuelve la cantidad de turnos cancelados.
+     */
+    public function cancelarTurnosPreviosPorNuevo($turnoNuevo)
+    {
+        if ($turnoNuevo == null || $this->moduloActivo($turnoNuevo->medico, self::MODULO_UN_TURNO_VIGENTE) != 1) {
+            return 0;
+        }
+        $cancelados = 0;
+        foreach ($this->turnosPreviosVigentes($turnoNuevo->paciente, $turnoNuevo->medico, $turnoNuevo->id) as $previo) {
+            $turno = turnoRegistrado::find($previo->id);
+            if ((int) $turno->activo === 1) {
+                $this->cancelarTurnoComoPaciente($turno, 'Cancelado por paciente (sacó un nuevo turno)');
+                $cancelados++;
+            }
+        }
+        return $cancelados;
+    }
+
+    /**
+     * Cancela un turno como si lo cancelara el paciente: Google Calendar, comentario, reembolso de la
+     * reserva si corresponde y, si es primer control doble, también el otro horario de ese día.
+     */
+    private function cancelarTurnoComoPaciente($turno, $comentario)
+    {
+        $turnosACancelar = [$turno];
+        if (strcmp($turno->primerControl, 'SI') == 0) {
+            $par = turnoRegistrado::where('fechaTurno', $turno->fechaTurno)
+                ->where('paciente', $turno->paciente)
+                ->where('medico', $turno->medico)
+                ->where('consultorio', $turno->consultorio)
+                ->where('primerControl', 'SI')
+                ->where('activo', 1)
+                ->where('id', '!=', $turno->id)
+                ->first();
+            if ($par != null) {
+                $turnosACancelar[] = $par;
+            }
+        }
+        foreach ($turnosACancelar as $t) {
+            $this->deleteEventFromGoogleCalendar($t);
+            $t->comentario = $comentario;
+            $t->activo = 0;
+            $t->save();
+            try {
+                (new TurnoPagoIntentService())->tryAutoRefundOnPatientCancel($t);
+            } catch (\Exception $e) {
+                \Log::error('Reembolso al cancelar turno '.$t->id.': '.$e->getMessage());
+            }
+        }
+    }
+
+    /** Turnos presenciales vigentes del paciente con el médico, para mostrarle cuáles puede cancelar. */
+    public function turnosVigentesParaCancelar($pacienteId, $medicoId)
+    {
+        return $this->turnosPreviosVigentes($pacienteId, $medicoId)
+            ->groupBy('fechaTurno')
+            ->map(function ($turnosDia, $fecha) {
+                $f = explode('-', $fecha);
+                $primero = $turnosDia->first();
+                return ['id' => $primero->id, 'fecha' => $f[2].'/'.$f[1].'/'.$f[0], 'horario' => $primero->horario];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * El paciente cancela un turno vigente propio desde el aviso "ya tiene un turno registrado"
+     * (para poder sacar el nuevo).
+     */
+    public function cancelarTurnoVigentePaciente(Request $request)
+    {
+        date_default_timezone_set('America/Argentina/Buenos_Aires');
+        $turno = turnoRegistrado::find($request->turno_id);
+        if ($turno == null || (int) $turno->paciente !== (int) $request->paciente_id || (int) $turno->activo !== 1
+            || $turno->fechaTurno < date('Y-m-d')) {
+            return response()->json(array('response'=>0));
+        }
+        $this->cancelarTurnoComoPaciente($turno, 'Cancelado por paciente');
+        return response()->json(array('response'=>1));
+    }
+
+    /**
+     * El paciente confirmó el turno nuevo en el modal: se cancelan sus turnos vigentes anteriores con ese
+     * médico (solo con el módulo 14). Solo vale para un turno recién reservado por ese mismo paciente.
+     */
+    public function confirmarTurnoReemplazaPrevios(Request $request)
+    {
+        $turno = turnoRegistrado::find($request->turno_id);
+        if ($turno == null || (int) $turno->paciente !== (int) $request->paciente_id || (int) $turno->activo !== 1
+            || strtotime($turno->created_at) < strtotime('-2 hours')) {
+            return response()->json(array('cancelados'=>0));
+        }
+        return response()->json(array('cancelados'=>$this->cancelarTurnosPreviosPorNuevo($turno)));
     }
 
      public function cancelarTurnoPacienteVideollamada(Request $request){        

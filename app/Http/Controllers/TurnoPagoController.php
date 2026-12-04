@@ -63,6 +63,10 @@ class TurnoPagoController extends Controller
             'requires_payment' => $resolved['requires_payment'],
             'importe_reserva' => $resolved['importe_reserva'],
             'nombre_obra' => $resolved['nombre_obra'],
+            // Módulo 14: turnos vigentes que se cancelarán al confirmar el nuevo (para avisar al paciente)
+            'turnos_previos' => $esVideollamada === 0
+                ? app(\App\Http\Controllers\TurnoController::class)->resumenTurnosPreviosACancelar($pacienteId, $medicoId)
+                : [],
         ]);
     }
 

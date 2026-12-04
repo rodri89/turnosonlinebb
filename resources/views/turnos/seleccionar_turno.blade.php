@@ -345,6 +345,8 @@
   </div>
 </div>
 
+@include('modal._cancelar_turno_vigente')
+
 <div class="modal fade" id="modalTurnoFail5" 
      tabindex="-1" role="dialog" 
      aria-labelledby="favoritesModalLabel">
@@ -357,6 +359,7 @@
        <div class="modal-body">            
         <h6 class="modal-title"         
         id="modalTitleMensaje">Lo siento, ya tienes un turno registrado, hasta no asistir no podras solicitar un nuevo turno.</h6>
+        <div id="modalTurnoFail5_turnos"></div>
        </div>
       <div class="modal-footer">
         <button type="button" 
@@ -701,7 +704,7 @@ function ejecutarRegistrarTurnoLegacy(horario) {
               $('#modalTurnoFail4').modal();                  
             }
             if(data.turnoRegistrado == 5){                      
-              $('#modalTurnoFail5').modal();                  
+              mostrarModalTurnoFail5(data.turnosVigentes);
             }
             if(data.turnoRegistrado == 6){
               document.getElementById('modalTurnoFailMP_texto').innerText = data.message || 'Debe completar el pago online.';

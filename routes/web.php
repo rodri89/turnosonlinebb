@@ -442,6 +442,7 @@ Route::group(['middleware' => ['auth', 'usuarioSecretaria']], function () {
 	
 	Route::post('listado_pacientes','SecretariaController@listadoPacientes')->name('listadopacientes');	
 	Route::get('users-list','SecretariaController@usersList');
+	Route::post('secretaria_cambiar_estado_paciente','SecretariaController@cambiarEstadoPaciente')->name('secretariacambiarestadopaciente');
 	Route::get('modal_buscar_pacientes_secretaria_list','SecretariaController@modalBuscarPacientesSecretariaList');						
 
 	Route::post('ver_semana','SecretariaController@mostrarSemana')->name('mostrarsemana');			
@@ -577,6 +578,8 @@ Route::post('/cargar_domicilio_paciente','PacienteController@cargarDomicilioPaci
 Route::post('/cargar_numero_afiliado_paciente','PacienteController@cargarNumeroAfiliadoPaciente')->name('cargarnumeroafiliadopaciente');
 
 Route::post('/registrar_turno','TurnoController@registrarTurno')->name('registrarturno');
+Route::post('/confirmar_turno_reemplaza_previos','TurnoController@confirmarTurnoReemplazaPrevios')->name('confirmarturnoreemplazaprevios');
+Route::post('/cancelar_turno_vigente_paciente','TurnoController@cancelarTurnoVigentePaciente')->name('cancelarturnovigentepaciente');
 
 Route::post('/turno/preview_reserva','TurnoPagoController@previewReserva')->name('turno.preview.reserva');
 Route::post('/turno/iniciar_pago','TurnoPagoController@iniciarPago')->name('turno.iniciar.pago');

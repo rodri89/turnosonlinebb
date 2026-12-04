@@ -186,6 +186,8 @@
        <div class="modal-body">            
         <h6 class="modal-title"         
         id="modalTitleMensaje">Lo siento, ya tienes un turno registrado, para obtener un nuevo turno deberá cancelar el turno actual. Una vez que asiste al turno solicitado podrá solicitar un nuevo turno. 
+        </h6>
+        <div id="modalTurnoFail5_turnos"></div>
        </div>
       <div class="modal-footer">
         <button type="button" 
@@ -249,3 +251,5 @@ $(document).on('show.bs.modal', '#modalConfirmar', function() {
   actualizarAvisoCobroModal(window.avisoCobroData || null);
 });
 </script>
+
+@include('modal._cancelar_turno_vigente')

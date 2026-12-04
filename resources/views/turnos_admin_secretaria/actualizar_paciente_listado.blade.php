@@ -14,6 +14,9 @@
 <h2> Pacientes:</h2>
  <div class="container">
 <input type="hidden" id="consultorio" name="consultorio" value="{{$consultorio}}"/>  
+  <label style="cursor: pointer;">
+    <input type="checkbox" id="ver_desactivados" onchange="cambiarListadoDesactivados()"> Ver pacientes desactivados
+  </label>
   <table class="table table-striped" id="laravel_datatable">
                <thead class="fondoNav text-white">
                   <tr>
@@ -55,7 +58,7 @@
            },
            processing: false,
            serverSide: false,
-           ajax: "{{ url('users-list') }}",
+           ajax: urlListadoPacientes(),
            columns: [
                     { data: 'apellido', name: 'apellido' },
                     { data: 'nombre', name: 'nombre' },
@@ -69,6 +72,31 @@
         });
      });
     
+    function urlListadoPacientes() {
+      var desactivados = document.getElementById("ver_desactivados").checked ? 1 : 0;
+      return "{{ url('users-list') }}?desactivados=" + desactivados;
+    }
+
+    function cambiarListadoDesactivados() {
+      $('#laravel_datatable').DataTable().ajax.url(urlListadoPacientes()).load();
+    }
+
+    // activo = 0: el paciente deja de aparecer en los listados de pacientes; activo = 1: vuelve a aparecer
+    function cambiarEstadoPaciente(pacienteId, activo) {
+      if (activo == 0 && !confirm("¿Desactivar este paciente? Dejará de aparecer en los listados de pacientes. Podés volver a activarlo desde \"Ver pacientes desactivados\".")) {
+        return;
+      }
+      $.ajax({
+        type:'POST',
+        dataType:'JSON',
+        url:'/secretaria_cambiar_estado_paciente',
+        data:{paciente_id: pacienteId, activo: activo, _token: '{{csrf_token()}}'},
+        success:function(data) {
+          $('#laravel_datatable').DataTable().ajax.reload(null, false);
+        }
+      });
+    }
+
     function darTurno(dni){     
       var consultorio = document.getElementById("consultorio").value; 
 

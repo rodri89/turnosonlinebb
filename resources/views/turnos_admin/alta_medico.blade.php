@@ -302,6 +302,8 @@
     var mostrarDosCheck = document.getElementById("checkModulo11").checked;
     var cobroTurnosMpCheck = document.getElementById("checkModulo12").checked;
     var diferencialObraSocialCheck = document.getElementById("checkModulo13").checked;
+    var checkModulo14 = document.getElementById("checkModulo14");
+    var unTurnoVigente = (checkModulo14 && checkModulo14.checked) ? 1 : 0;
 
     var activarPaciente = 0;
     var cajaComentario = 0;
@@ -348,7 +350,7 @@
          type:'POST',
          dataType:'JSON',
          url:'/admin_modulo_medico',
-         data:{medico_id:medico_id,consultorio_id:consultorio_id,activarPaciente:activarPaciente, cajaComentario:cajaComentario, primerControlDoble:primerControlDoble, soloUnTurno:soloUnTurno, recetas:recetas, videollamadas:videollamadas, mercadopago:mercadopago, afiliadoObligatorio:afiliadoObligatorio, ventanaDias:ventanaDias,extraTurno:extraTurno, mostrarDos:mostrarDos, cobroTurnosMp:cobroTurnosMp, diferencialObraSocial:diferencialObraSocial, _token: '{{csrf_token()}}'},
+         data:{medico_id:medico_id,consultorio_id:consultorio_id,activarPaciente:activarPaciente, cajaComentario:cajaComentario, primerControlDoble:primerControlDoble, soloUnTurno:soloUnTurno, recetas:recetas, videollamadas:videollamadas, mercadopago:mercadopago, afiliadoObligatorio:afiliadoObligatorio, ventanaDias:ventanaDias,extraTurno:extraTurno, mostrarDos:mostrarDos, cobroTurnosMp:cobroTurnosMp, diferencialObraSocial:diferencialObraSocial, unTurnoVigente:unTurnoVigente, _token: '{{csrf_token()}}'},
          success:function(data){                          
               alert("Los modulos fueron actualizados");
            }
