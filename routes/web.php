@@ -33,7 +33,7 @@ Route::get('/portada', function () {
 })->name('portada');
 
 Route::get('/selec_especialidad', function () {
-	$especialidades= DB::table('especialidads')->where('especialidads.activo', 1)->orderBy('especialidads.nombre')->get();
+	$especialidades = \App\Http\Controllers\EspecialidadController::especialidadesSeleccionables();
 	if($especialidades->count()>1){
 		return View('turnos.seleccionar_especialidad')->with('especialidades',$especialidades);    	        
 	} else {

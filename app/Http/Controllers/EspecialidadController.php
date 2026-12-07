@@ -13,11 +13,24 @@ class EspecialidadController extends Controller
 {
     public function index()
     {        
-      $especialidades= DB::table('especialidads')
-                              ->where('especialidads.activo', 1)
-                              ->orderBy('especialidads.nombre')
-                              ->get();      
-      return View('turnos.seleccionar_especialidad')->with('especialidades',$especialidades);             
+      return View('turnos.seleccionar_especialidad')->with('especialidades', self::especialidadesSeleccionables());             
+    }
+
+    /**
+     * Especialidades activas que tienen al menos un médico activo y visible (Mostrar Médico).
+     * Una especialidad sin médicos, o solo con médicos ocultos (aunque tengan agenda), no se ofrece.
+     */
+    public static function especialidadesSeleccionables()
+    {
+      $pacienteController = app(\App\Http\Controllers\PacienteController::class);
+      return DB::table('especialidads')
+                ->where('especialidads.activo', 1)
+                ->orderBy('especialidads.nombre')
+                ->get()
+                ->filter(function ($especialidad) use ($pacienteController) {
+                    return $pacienteController->especialidadTieneMedicoVisible($especialidad->id);
+                })
+                ->values();
     }
 
     /**

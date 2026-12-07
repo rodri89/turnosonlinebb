@@ -1604,15 +1604,17 @@ class PacienteController extends Controller
             ->with('turno_test_mode', true);
     }
 
-    public function seleccionarMedicoEspecialidad(Request $request){
-        $especialidad_id = $request->especialidad_id;
+    /**
+     * Médicos activos que se ofrecen al elegir una especialidad. Infectología, Deportología y Nefrología
+     * no tienen médicos propios: se resuelven a médicos de otra especialidad.
+     */
+    public function medicosDeEspecialidad($especialidad_id){
         
         $anabelaGrecoId = 25;
         $especialidadInfectologiaId = 12;
 
         $sabrinaId = 16;
         $especialidadNefrologia = 15;
-        $especialidad_txt = null;
 
         $deportologia = 18;
         $lucasGiliId = 2;
@@ -1632,7 +1634,6 @@ class PacienteController extends Controller
                         ->where('medicos.id', $anabelaGrecoId)  
                         ->where('medicos.activo', 1)                        
                         ->get();
-            $especialidad_txt = 'Infectología';
         }
 
         if($especialidad_id == $deportologia) {
@@ -1642,7 +1643,6 @@ class PacienteController extends Controller
                         ->where('medicos.id', $lucasGiliId)  
                         ->where('medicos.activo', 1)                        
                         ->get();
-            $especialidad_txt = 'Deportologia';
         }
 
 
@@ -1661,9 +1661,35 @@ class PacienteController extends Controller
                     ->whereIn('medicos.id', $arrayNefro) // Filtrar por los IDs almacenados
                     ->where('medicos.activo', 1)
                     ->get();
-            $especialidad_txt = 'Nefrología Infantil';
 
         }
+
+        return $medicos;
+    }
+
+    /** Nombre de especialidad a guardar en el turno para las especialidades que se resuelven a otro médico. */
+    private function especialidadTxtFlujo($especialidad_id){
+        $nombres = [12 => 'Infectología', 18 => 'Deportologia', 15 => 'Nefrología Infantil'];
+        return $nombres[(int) $especialidad_id] ?? null;
+    }
+
+    /**
+     * true si la especialidad tiene al menos un médico activo y visible para el paciente
+     * (castigo_automatico = «Mostrar Médico»). Un médico oculto no cuenta aunque tenga agenda.
+     */
+    public function especialidadTieneMedicoVisible($especialidad_id){
+        foreach ($this->medicosDeEspecialidad($especialidad_id) as $medico) {
+            if ((int) $medico->castigo_automatico === 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public function seleccionarMedicoEspecialidad(Request $request){
+        $especialidad_id = $request->especialidad_id;
+        $medicos = $this->medicosDeEspecialidad($especialidad_id);
+        $especialidad_txt = $this->especialidadTxtFlujo($especialidad_id);
 
         $nombreLista = EspecialidadFlujoHelper::nombreParaTurno(null, $especialidad_txt, $especialidad_id, null);
 
