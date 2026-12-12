@@ -17,3 +17,6 @@ yarn-error.log
 /turnos_14_15_septiembre.xlsx
 /turnosconfirmados.txt
 /pass_rescate_turnos.txt
+
+# Dumps de la base de prod (datos de pacientes): nunca al repo
+database/u895805914_turnos*.sql
