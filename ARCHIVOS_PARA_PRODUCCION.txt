@@ -1,5 +1,49 @@
 # 📦 ARCHIVOS PARA SUBIR A PRODUCCIÓN
 
+## API pública /api/publico (rama feature/api-publica, ver md/API_PUBLICA.md)
+
+⚠️ Subir TODO junto y en este orden. Si se sube solo una parte (p. ej. Kernel.php sin los middlewares,
+o el .env con un valor inválido) se cae el sitio entero, no solo la API (pasó el 16/12/2026).
+
+### 1. .env de producción (agregar a mano, ANTES que el código)
+Sin espacios ni < > en los valores (un valor con espacios rompe el .env y el sitio queda en blanco).
+PUBLICO_CONSULTORIOS va vacío (la API responde 404, no rompe nada) hasta poner el id real del consultorio
+Espacio Moreno, solo el número (ej. PUBLICO_CONSULTORIOS=17):
+
+PUBLICO_CORS_ORIGINS=https://espaciomoreno.com,https://www.espaciomoreno.com
+PUBLICO_CONSULTORIOS=
+PUBLICO_PERMITIR_PAGO_MP=true
+PUBLICO_ENVIAR_MAIL=true
+
+Después de guardar el .env, recargar el sitio: si queda en blanco, el .env tiene un error.
+
+### 2. Nuevos (subir antes que los modificados)
+- config/publico.php
+- app/Http/Middleware/PublicoCors.php
+- app/Http/Middleware/PublicoThrottle.php
+- app/Http/Controllers/Api/Publico/PublicoController.php
+- app/Http/Controllers/Api/Publico/CatalogoController.php
+- app/Http/Controllers/Api/Publico/AgendaController.php
+- app/Http/Controllers/Api/Publico/ReservaController.php
+- app/Services/Publico/ReservaPublicaService.php
+- app/Services/Publico/ReservaPublicaReglas.php
+- md/API_PUBLICA.md (documentación, opcional en el servidor)
+
+### 3. Modificados (al final: dependen de los nuevos)
+- app/Http/Controllers/TurnoController.php (aplicarMostrarDosPaciente y turnoFilaEsReservablePaciente pasan a public)
+- routes/api.php
+- app/Http/Kernel.php (último: registra PublicoCors como middleware global de TODO el sitio)
+
+### 4. Después de subir
+Borrar bootstrap/cache/config.php y bootstrap/cache/routes.php (o php artisan config:clear y route:clear).
+Verificar: la home, el login de Salud360 y https://turnosonlinebb.com/api/publico/obras-sociales.
+
+### Si algo falla
+Volver a subir Kernel.php y routes/api.php de la rama salud360-especialidades (sin la API pública) y
+borrar bootstrap/cache/config.php. Ver el error en storage/logs/laravel.log.
+
+---
+
 ## ✅ ARCHIVOS NUEVOS (Crear en producción)
 
 ### Vistas (Views)

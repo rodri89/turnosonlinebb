@@ -944,7 +944,8 @@ class TurnoController extends Controller
         return $out;
     }
 
-    protected function turnoFilaEsReservablePaciente(array $row)
+    // Pública: la usa también la API pública (App\Services\Publico\ReservaPublicaService).
+    public function turnoFilaEsReservablePaciente(array $row)
     {
         $libre = isset($row['libre']) ? (int) $row['libre'] : 0;
         $ro = array_key_exists('reserva_online', $row) ? (int) $row['reserva_online'] : 1;
@@ -974,7 +975,8 @@ class TurnoController extends Controller
      * @param  array<int, array<string, mixed>>|null  $turnosArray
      * @return array<int, array<string, mixed>>|null
      */
-    protected function aplicarMostrarDosPaciente($medico_id, $turnosArray)
+    // Pública: la usa también la API pública (App\Services\Publico\ReservaPublicaService).
+    public function aplicarMostrarDosPaciente($medico_id, $turnosArray)
     {
         if ($turnosArray === null || !is_array($turnosArray)) {
             return $turnosArray;
@@ -3202,6 +3204,12 @@ class TurnoController extends Controller
         }
     }
 
+    /**
+     * ATENCIÓN: la API pública (`/api/publico/turnos`, App\Services\Publico\ReservaPublicaService) llama a este
+     * método y a `registrarTurnoPrimerControl` y depende de sus códigos `turnoRegistrado`
+     * ('0' ocupado, '1' registrado + `turno_id`, '2' mismo día, '5' turno vigente, '6' requiere pago) y de
+     * `google_calendar_turno_url`. Si se cambian, actualizar también ese servicio (ver md/API_PUBLICA.md).
+     */
     public function registrarTurno(Request $request)
     {        
         $paciente_id = $request->paciente_id;

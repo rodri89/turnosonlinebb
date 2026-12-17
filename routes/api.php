@@ -129,3 +129,28 @@ Route::group(['prefix' => 'salud360', 'namespace' => 'Api\Salud360'], function (
         Route::post('recetas/{id}/estado', 'RecetaController@estado');
     });
 });
+
+/*
+|--------------------------------------------------------------------------
+| API pública (sitio de un consultorio, p. ej. espaciomoreno.com)
+|--------------------------------------------------------------------------
+| Sin autenticación. Solo publica los consultorios de PUBLICO_CONSULTORIOS (config/publico.php). Cada grupo
+| tiene su propio límite por IP (throttle.publico:<cantidad>,<minutos>,<contador>). Ver md/API_PUBLICA.md.
+*/
+Route::group(['prefix' => 'publico', 'namespace' => 'Api\Publico'], function () {
+    $limite = function ($contador) {
+        // Con valor por defecto: si falta config/publico.php no se cae la carga de todas las rutas.
+        $l = config('publico.throttle.' . $contador, [60, 1]);
+        return 'throttle.publico:' . (int) $l[0] . ',' . (int) $l[1] . ',' . $contador;
+    };
+
+    Route::group(['middleware' => [$limite('lectura')]], function () {
+        Route::get('consultorios/{id}', 'CatalogoController@consultorio')->where('id', '[0-9]+');
+        Route::get('obras-sociales', 'CatalogoController@obrasSociales');
+        Route::get('medicos/{id}/fechas', 'AgendaController@fechas')->where('id', '[0-9]+');
+        Route::get('medicos/{id}/horarios', 'AgendaController@horarios')->where('id', '[0-9]+');
+    });
+
+    Route::post('pacientes/consultar', 'ReservaController@consultar')->middleware($limite('consultar'));
+    Route::post('turnos', 'ReservaController@reservar')->middleware([$limite('turnos_minuto'), $limite('turnos_hora')]);
+});
