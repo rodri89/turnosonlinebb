@@ -23,6 +23,10 @@ return [
     // Mandar el mail de confirmación del turno (el mismo de la web).
     'enviar_mail' => env('PUBLICO_ENVIAR_MAIL', true),
 
+    // Consultorios cuyos médicos NO se muestran en turnosonlinebb.com (solo se ofrecen por esta API, en el sitio
+    // propio del consultorio): ni médicos ni especialidades. Ids separados por coma. 18 = Espacio Moreno.
+    'ocultar_en_web' => env('PUBLICO_OCULTAR_EN_WEB', '18'),
+
     // Máximo de días que se pueden pedir de una vez en `medicos/{id}/fechas`.
     'max_dias_fechas' => 62,
 

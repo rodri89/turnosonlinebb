@@ -1551,7 +1551,7 @@ class PacienteController extends Controller
 
     public function showMedicos(Request $request)
     {           
-        $medicos = DB::select('select * from medicos where especialidad = ? and activo=1', [$request->get('especialidad_id')]);
+        $medicos = \App\Helpers\MedicosWebHelper::filtrar(DB::select('select * from medicos where especialidad = ? and activo=1', [$request->get('especialidad_id')]));
         $dni_paciente = $request->get('dni_paciente');
         $especialidad_id = $request->especialidad_id;
         $nombreLista = EspecialidadFlujoHelper::nombreParaTurno(null, null, $especialidad_id, null);
@@ -1562,7 +1562,7 @@ class PacienteController extends Controller
 
     public function consultorioSeleccionarMedico(Request $request)
     {           
-        $medicos = DB::select('select * from medicos where consultorio = ? and activo=1', [$request->get('consultorio_id')]);
+        $medicos = \App\Helpers\MedicosWebHelper::filtrar(DB::select('select * from medicos where consultorio = ? and activo=1', [$request->get('consultorio_id')]));
         
         $consultorio = DB::table('consultorios')->where('id', $request->get('consultorio_id'))->first();
         
@@ -1620,7 +1620,7 @@ class PacienteController extends Controller
         $lucasGiliId = 2;
 
         $medicos = DB::table('medicos')
-                        ->select('medicos.id', 'medicos.foto', 'medicos.castigo_automatico', 'medicos.especialidad', 'medicos.nombre as m_nombre', 'medicos.apellido as m_apellido', 'especialidads.nombre as e_nombre', 'especialidads.color', 'medicos.activo')
+                        ->select('medicos.id', 'medicos.foto', 'medicos.castigo_automatico', 'medicos.especialidad', 'medicos.nombre as m_nombre', 'medicos.apellido as m_apellido', 'especialidads.nombre as e_nombre', 'especialidads.color', 'medicos.activo', 'medicos.consultorio')
                         ->join('especialidads','especialidads.id','=','medicos.especialidad')
                         ->where('medicos.especialidad',$especialidad_id)                                                
                         ->where('medicos.activo', 1)                        
@@ -1629,7 +1629,7 @@ class PacienteController extends Controller
         // infectologia
         if($especialidad_id == $especialidadInfectologiaId) {
             $medicos = DB::table('medicos')
-                        ->select('medicos.id', 'medicos.foto', 'medicos.castigo_automatico', 'medicos.especialidad', 'medicos.nombre as m_nombre', 'medicos.apellido as m_apellido', 'especialidads.nombre as e_nombre', 'especialidads.color', 'medicos.activo')
+                        ->select('medicos.id', 'medicos.foto', 'medicos.castigo_automatico', 'medicos.especialidad', 'medicos.nombre as m_nombre', 'medicos.apellido as m_apellido', 'especialidads.nombre as e_nombre', 'especialidads.color', 'medicos.activo', 'medicos.consultorio')
                         ->join('especialidads','especialidads.id','=','medicos.especialidad')
                         ->where('medicos.id', $anabelaGrecoId)  
                         ->where('medicos.activo', 1)                        
@@ -1638,7 +1638,7 @@ class PacienteController extends Controller
 
         if($especialidad_id == $deportologia) {
             $medicos = DB::table('medicos')
-                        ->select('medicos.id', 'medicos.foto', 'medicos.castigo_automatico', 'medicos.especialidad', 'medicos.nombre as m_nombre', 'medicos.apellido as m_apellido', 'especialidads.nombre as e_nombre', 'especialidads.color', 'medicos.activo')
+                        ->select('medicos.id', 'medicos.foto', 'medicos.castigo_automatico', 'medicos.especialidad', 'medicos.nombre as m_nombre', 'medicos.apellido as m_apellido', 'especialidads.nombre as e_nombre', 'especialidads.color', 'medicos.activo', 'medicos.consultorio')
                         ->join('especialidads','especialidads.id','=','medicos.especialidad')
                         ->where('medicos.id', $lucasGiliId)  
                         ->where('medicos.activo', 1)                        
@@ -1655,7 +1655,7 @@ class PacienteController extends Controller
                         'medicos.id', 'medicos.foto', 'medicos.castigo_automatico', 
                         'medicos.especialidad', 'medicos.nombre as m_nombre', 
                         'medicos.apellido as m_apellido', 'especialidads.nombre as e_nombre', 
-                        'especialidads.color', 'medicos.activo'
+                        'especialidads.color', 'medicos.activo', 'medicos.consultorio'
                     )
                     ->join('especialidads', 'especialidads.id', '=', 'medicos.especialidad')
                     ->whereIn('medicos.id', $arrayNefro) // Filtrar por los IDs almacenados
@@ -1663,6 +1663,9 @@ class PacienteController extends Controller
                     ->get();
 
         }
+
+        // Médicos de consultorios que solo se ofrecen por la API pública (Espacio Moreno) no van en la web.
+        $medicos = \App\Helpers\MedicosWebHelper::filtrar($medicos);
 
         return $medicos;
     }
@@ -1698,7 +1701,7 @@ class PacienteController extends Controller
     
 
      public function showMedicosIndex(){
-        $medicos = DB::select('select m.id, m.foto,m.castigo_automatico,m.especialidad, m.nombre as m_nombre, m.apellido as m_apellido, e.nombre as e_nombre, e.color from medicos m join especialidads e on m.especialidad = e.id  where m.activo=1');
+        $medicos = \App\Helpers\MedicosWebHelper::filtrar(DB::select('select m.id, m.foto,m.castigo_automatico,m.especialidad, m.consultorio, m.nombre as m_nombre, m.apellido as m_apellido, e.nombre as e_nombre, e.color from medicos m join especialidads e on m.especialidad = e.id  where m.activo=1'));
         return view('turnos.mostrar_medicos_index')->with('medicos',$medicos);
     }
 
@@ -1721,7 +1724,8 @@ class PacienteController extends Controller
             })
             ->first();
 
-        if (!$consultorio) {
+        // Los consultorios que solo se ofrecen por la API pública (Espacio Moreno) no tienen landing en la web.
+        if (!$consultorio || \App\Helpers\MedicosWebHelper::consultorioOculto($consultorio->id)) {
             abort(404);
         }
 

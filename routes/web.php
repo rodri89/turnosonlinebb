@@ -37,14 +37,15 @@ Route::get('/selec_especialidad', function () {
 	if($especialidades->count()>1){
 		return View('turnos.seleccionar_especialidad')->with('especialidades',$especialidades);    	        
 	} else {
-		$medicos = DB::select('select * from medicos where especialidad = ? and activo=1', [$especialidades[0]->id]);              
+		$medicos = \App\Helpers\MedicosWebHelper::filtrar(DB::select('select * from medicos where especialidad = ? and activo=1', [$especialidades[0]->id]));              
         return view('turnos.seleccionar_medico')->with('medicos',$medicos);
 	}
   //return view('turnos/datos_paciente');
 })->name("selecespecialidad");
 
 Route::get('/seleccionar_consultorio', function () {
-	$consultorios= DB::table('consultorios')->where('activo',1)->get();
+	$consultorios= DB::table('consultorios')->where('activo',1)
+					->whereNotIn('id', \App\Helpers\MedicosWebHelper::consultoriosOcultos())->get();
 	
 	return View('turnos.seleccionar_consultorio')->with('consultorios',$consultorios);    	        
 	
@@ -56,6 +57,7 @@ Route::get('/seleccionar_medico', function () {
 					->select('medicos.id', 'medicos.foto', 'medicos.castigo_automatico', 'medicos.especialidad', 'medicos.nombre as m_nombre', 'medicos.apellido as m_apellido', 'especialidads.nombre as e_nombre','especialidads.color','medicos.activo')
 					->join('especialidads','especialidads.id','=','medicos.especialidad')
 					->where('medicos.activo',1)
+					->whereNotIn('medicos.consultorio', \App\Helpers\MedicosWebHelper::consultoriosOcultos())
 					->get();
 	
 	return View('turnos.seleccionar_medico')->with('medicos',$medicos);    	        
