@@ -1,0 +1,145 @@
+# Deploy a producción (Hostinger) en cada push a main. Configuración y secretos: md/DEPLOY.md
+name: Deploy a producción
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # para volver a desplegar a mano desde la pestaña Actions
+
+# Un deploy por vez; si llega otro push mientras corre, espera (no se cancela a mitad de subida).
+concurrency:
+  group: deploy-produccion
+  cancel-in-progress: false
+
+jobs:
+  validar:
+    name: Validar sintaxis (PHP 7.4, igual que producción)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+          tools: none
+
+      - name: php -l de todos los archivos PHP
+        run: |
+          errores=0
+          while IFS= read -r -d '' f; do
+            if ! salida=$(php -l "$f" 2>&1); then
+              echo "::error file=$f::$salida"
+              errores=1
+            fi
+          done < <(git ls-files -z '*.php')
+          exit $errores
+
+  deploy:
+    name: Subir a producción
+    needs: validar
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_PORT: ${{ secrets.SSH_PORT }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}   # carpeta de Laravel (TurnosImage)
+      PUBLIC_PATH: ${{ secrets.PUBLIC_PATH }}   # raíz web (public_html): ahí va el contenido de public/
+      # PHP de línea de comandos en el servidor; en Hostinger el `php` por defecto puede no ser 7.4.
+      PHP_BIN: ${{ secrets.PHP_BIN || 'php' }}
+      SITE_URL: ${{ secrets.SITE_URL || 'https://turnosonlinebb.com' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # para saber si cambió composer.lock en este push
+
+      - name: Configurar SSH
+        run: |
+          for v in SSH_HOST SSH_PORT SSH_USER DEPLOY_PATH PUBLIC_PATH; do
+            if [ -z "${!v}" ]; then echo "::error::Falta el secreto $v (ver md/DEPLOY.md)"; exit 1; fi
+          done
+          mkdir -p ~/.ssh
+          # Sin \r y con salto de línea final: una clave pegada en Windows/macOS con CRLF da "error in libcrypto".
+          printf '%s\n' "${{ secrets.SSH_PRIVATE_KEY }}" | tr -d '\r' > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keygen -y -f ~/.ssh/id_deploy > /dev/null || { echo "::error::SSH_PRIVATE_KEY no es una clave privada válida"; exit 1; }
+          # La conexión desde GitHub a Hostinger a veces tarda: hasta 3 intentos de 20 s para la huella del servidor.
+          for intento in 1 2 3; do
+            if ssh-keyscan -T 20 -p "$SSH_PORT" "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null && [ -s ~/.ssh/known_hosts ]; then break; fi
+            echo "ssh-keyscan intento $intento sin respuesta"; sleep 5
+          done
+          cat > ~/.ssh/config <<EOF
+          Host prod
+            HostName $SSH_HOST
+            Port $SSH_PORT
+            User $SSH_USER
+            IdentityFile ~/.ssh/id_deploy
+            IdentitiesOnly yes
+            StrictHostKeyChecking accept-new
+            ConnectTimeout 30
+            ServerAliveInterval 15
+            LogLevel ERROR
+          EOF
+          ssh prod "echo conectado como \$(whoami)" || { echo "::error::No se pudo conectar por SSH (revisar SSH_HOST/SSH_PORT/SSH_USER y la clave en el servidor)"; exit 1; }
+          ssh prod "test -f '$DEPLOY_PATH/artisan'" || { echo "::error::DEPLOY_PATH no apunta a la carpeta de Laravel"; exit 1; }
+          ssh prod "test -f '$PUBLIC_PATH/index.php'" || { echo "::error::PUBLIC_PATH no apunta a la raíz web (public_html)"; exit 1; }
+
+      # En producción la raíz web es public_html (separada de TurnosImage): el código va a DEPLOY_PATH y el
+      # contenido de public/ a PUBLIC_PATH. Sin --delete: en el servidor quedan .env, vendor, storage, las
+      # imágenes subidas y los otros sitios de public_html. Nunca se suben .env, dumps ni archivos internos.
+      # index.php NUNCA se sube: los de producción apuntan a ../TurnosImage y los del repo no.
+      - name: Subir código a TurnosImage (rsync)
+        run: |
+          # Los patrones que empiezan con / son relativos a la raíz (así /vendor/ no excluye public/vendor/).
+          rsync -rlz --checksum --itemize-changes \
+            --exclude='/.git/' --exclude='/.github/' --exclude='/.githooks/' \
+            --exclude='.env' --exclude='.env.*' \
+            --exclude='/public/' --exclude='/index.php' \
+            --exclude='/vendor/' --exclude='/node_modules/' \
+            --exclude='/storage/' --exclude='/bootstrap/cache/*.php' \
+            --exclude='*.sql' --exclude='/database/info.txt' \
+            --exclude='/tests/' --exclude='/md/' --exclude='/tools/' --exclude='/reports/' \
+            --exclude='/phpunit.xml' --exclude='/.styleci.yml' --exclude='/*.sh' \
+            --exclude='*.xlsx' --exclude='/turnosconfirmados.txt' \
+            --exclude='/CLAUDE.md' --exclude='/readme.md' --exclude='/tobb-nota-paciente.md' \
+            --exclude='/ARCHIVOS_PARA_PRODUCCION.txt' \
+            ./ "prod:$DEPLOY_PATH/"
+
+      - name: Subir public/ a public_html (rsync)
+        run: |
+          # images/recetas: fotos de recetas de pacientes (se cargan en el servidor, no van por deploy).
+          rsync -rlz --checksum --itemize-changes \
+            --exclude='/index.php' --exclude='.env' \
+            --exclude='/images/recetas/' --exclude='*.log' \
+            --exclude='/investigacion_mails_crons.txt' \
+            public/ "prod:$PUBLIC_PATH/"
+
+      # composer install no se corre solo: con --no-dev podría sacar paquetes que hoy usa producción.
+      - name: Avisar si cambió composer.lock
+        run: |
+          antes="${{ github.event.before }}"
+          if [ -n "$antes" ] && [ "$antes" != "0000000000000000000000000000000000000000" ] \
+             && git cat-file -e "$antes" 2>/dev/null \
+             && ! git diff --quiet "$antes" HEAD -- composer.lock composer.json; then
+            echo "::warning::Cambió composer.lock/composer.json: correr composer install a mano en el servidor (ver md/DEPLOY.md)."
+          fi
+
+      - name: Limpiar cachés de Laravel
+        run: |
+          ssh prod "cd '$DEPLOY_PATH' && $PHP_BIN artisan config:clear && $PHP_BIN artisan route:clear && $PHP_BIN artisan view:clear"
+
+      # Una página en blanco también es un error (pasó el 16/12/2026): se exige 200 y contenido.
+      - name: Verificar que el sitio responde
+        run: |
+          for url in "$SITE_URL/" "$SITE_URL/seleccionar_especialidad"; do
+            codigo=$(curl -s -o /tmp/pagina -w '%{http_code}' "$url")
+            bytes=$(wc -c < /tmp/pagina)
+            echo "$url -> $codigo ($bytes bytes)"
+            if [ "$codigo" != "200" ] || [ "$bytes" -lt 2000 ]; then
+              echo "::error::$url respondió $codigo con $bytes bytes. Revisar storage/logs/laravel.log en el servidor."
+              exit 1
+            fi
+          done
+          codigo=$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS "$SITE_URL/api/salud360/auth/login")
+          echo "OPTIONS /api/salud360/auth/login -> $codigo"
+          [ "$codigo" = "204" ] || { echo "::error::La API de Salud360 no responde (código $codigo)"; exit 1; }
