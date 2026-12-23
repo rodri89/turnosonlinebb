@@ -129,6 +129,26 @@ class ConsultoriosReglas
             'medicos_activos' => $numero($medicosActivos),
             'secretarias_activas' => $numero($secretariasActivas),
             'turnos_por_delante' => $numero($turnosPorDelante),
+            // Spec 010 de Salud 360: el ícono (nombre del archivo = versión) y el estilo; `config` viene siempre.
+            'foto' => isset($c['foto']) ? (string) $c['foto'] : null,
+            'config' => EstiloConsultorioReglas::configParaRespuesta(isset($c['config']) ? $c['config'] : null),
+        ];
+    }
+
+    /**
+     * Un consultorio del catálogo común (`GET catalogos`). Spec 010 de Salud 360: suma `config`, siempre presente (`null` =
+     * sin estilo propio; sin la clave la app entiende servidor viejo y conserva lo guardado).
+     */
+    public static function delCatalogo($c)
+    {
+        $c = (array) $c;
+        return [
+            'id' => (int) $c['id'],
+            'nombre' => isset($c['nombre']) ? $c['nombre'] : null,
+            'direccion' => isset($c['direccion']) ? $c['direccion'] : null,
+            'telefono' => isset($c['telefono']) ? $c['telefono'] : null,
+            'foto' => isset($c['foto']) ? $c['foto'] : null,
+            'config' => EstiloConsultorioReglas::configParaRespuesta(isset($c['config']) ? $c['config'] : null),
         ];
     }
 

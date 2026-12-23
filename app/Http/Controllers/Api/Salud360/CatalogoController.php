@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Salud360;
 
 use App\Feriado;
 use App\ObraSocialMedico;
+use App\Services\Salud360\ConsultoriosReglas;
 use App\Util\Util;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,7 +24,8 @@ class CatalogoController extends Salud360Controller
         $hoy = $this->agenda->hoy();
         $consultorios = DB::table('consultorios')->where('activo', 1)->orderBy('nombre')->get()
             ->map(function ($c) {
-                return ['id' => (int) $c->id, 'nombre' => $c->nombre, 'direccion' => $c->direccion, 'telefono' => $c->telefono, 'foto' => $c->foto];
+                // `config` (spec 010): el estilo del consultorio, siempre presente (null = sin estilo propio).
+                return ConsultoriosReglas::delCatalogo($c);
             })->values()->all();
         $especialidades = DB::table('especialidads')->where('activo', 1)->orderBy('nombre')->get()
             ->map(function ($e) {

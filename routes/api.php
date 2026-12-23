@@ -41,6 +41,13 @@ Route::group(['prefix' => 'salud360', 'namespace' => 'Api\Salud360'], function (
     Route::post('auth/login', 'AuthController@login');
     // Foto pública del médico (misma imagen que muestra la web), sin token.
     Route::get('medicos/{id}/foto', 'CatalogoController@fotoMedico');
+    // Login web con los colores del consultorio (spec 010): nombre, estilo y versión del ícono, y el ícono, sin token y
+    // solo de consultorios publicados (los demás: el mismo 404 `consultorio_no_disponible`). CORS `*` sin credenciales
+    // (Salud360Cors); un solo contador por IP para las dos.
+    Route::group(['middleware' => ['throttle.publico:60,1,login_consultorio']], function () {
+        Route::get('publico/consultorios/{id}', 'ConsultorioPublicoController@consulta')->where('id', '[0-9]+');
+        Route::get('publico/consultorios/{id}/icono', 'ConsultorioPublicoController@icono')->where('id', '[0-9]+');
+    });
 
     Route::group(['middleware' => ['salud360']], function () {
         Route::get('auth/perfil', 'AuthController@perfil');
@@ -80,6 +87,12 @@ Route::group(['prefix' => 'salud360', 'namespace' => 'Api\Salud360'], function (
         Route::get('consultorios-admin', 'ConsultoriosController@index');
         Route::post('consultorios', 'ConsultoriosController@crear');
         Route::put('consultorios/{id}/activo', 'ConsultoriosController@cambiarActivo')->where('id', '[0-9]+');
+        // Estilo e ícono del consultorio (spec 010): guardar el estilo, subir y quitar el ícono (solo el administrador y
+        // solo consultorios activos) y pedir el ícono (cualquier usuario de la app).
+        Route::put('consultorios/{id}/estilo', 'ConsultorioEstiloController@estilo')->where('id', '[0-9]+');
+        Route::post('consultorios/{id}/icono', 'ConsultorioEstiloController@subirIcono')->where('id', '[0-9]+');
+        Route::delete('consultorios/{id}/icono', 'ConsultorioEstiloController@quitarIcono')->where('id', '[0-9]+');
+        Route::get('consultorios/{id}/icono', 'ConsultorioEstiloController@icono')->where('id', '[0-9]+');
         Route::get('mensajes', 'CatalogoController@mensajes');
         Route::post('mensajes', 'CatalogoController@guardarMensaje');
         Route::put('mensajes/{id}', 'CatalogoController@actualizarMensaje');

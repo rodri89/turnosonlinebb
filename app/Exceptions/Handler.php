@@ -2,8 +2,10 @@
 
 namespace App\Exceptions;
 
+use App\Services\Salud360\ConsultorioPublicadoReglas;
 use Exception;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 
 class Handler extends ExceptionHandler
 {
@@ -46,6 +48,11 @@ class Handler extends ExceptionHandler
      */
     public function render($request, Exception $exception)
     {
+        // Spec 010 de Salud 360: el 429 de las rutas públicas del login (`api/salud360/publico/...`) con el formato de la
+        // API (`codigo: limite`), conservando los encabezados del límite. El resto de la aplicación no cambia.
+        if ($exception instanceof ThrottleRequestsException && ConsultorioPublicadoReglas::esRutaDelLogin($request->path())) {
+            return response()->json(ConsultorioPublicadoReglas::cuerpoDeLimite(), 429, $exception->getHeaders());
+        }
         return parent::render($request, $exception);
     }
 }
