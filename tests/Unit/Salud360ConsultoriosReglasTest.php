@@ -209,7 +209,7 @@ class Salud360ConsultoriosReglasTest extends TestCase
         $c = (object) ['id' => '3', 'nombre' => 'Donado 433', 'direccion' => 'Donado 433', 'telefono' => 2914550000, 'activo' => '1', 'foto' => 'x.png', 'config' => null];
         $this->assertSame(
             ['id' => 3, 'nombre' => 'Donado 433', 'direccion' => 'Donado 433', 'telefono' => '2914550000', 'activo' => 1,
-             'medicos_activos' => 2, 'secretarias_activas' => 1, 'turnos_por_delante' => 7],
+             'medicos_activos' => 2, 'secretarias_activas' => 1, 'turnos_por_delante' => 7, 'foto' => 'x.png', 'config' => null],
             ConsultoriosReglas::fila($c, 2, '1', 7)
         );
         // Sin nombre (consultorios viejos): texto vacío, no null.
@@ -217,5 +217,61 @@ class Salud360ConsultoriosReglasTest extends TestCase
         $this->assertSame('', $sinNombre['nombre']);
         $this->assertSame(0, $sinNombre['activo']);
         $this->assertSame(0, $sinNombre['turnos_por_delante']);
+    }
+
+    // ------------------------------------------------------------------
+    // Foto y estilo en los catálogos (spec 010 de Salud 360, RF-50)
+    // ------------------------------------------------------------------
+
+    public function testLaFilaDelCatalogoTraeLaFotoYElEstilo()
+    {
+        $c = (object) ['id' => 3, 'nombre' => 'A', 'direccion' => 'B', 'telefono' => 1, 'activo' => 1,
+            'foto' => 'c3_1766400000_ab.png', 'config' => '{"color_primario":"#000000"}'];
+
+        $fila = ConsultoriosReglas::fila($c, 0, 0, 0);
+
+        $this->assertSame('c3_1766400000_ab.png', $fila['foto']);
+        $this->assertSame('{"color_primario":"#000000"}', json_encode($fila['config']));
+    }
+
+    public function testLaFilaSiempreTraeConfigAunqueSeaNull()
+    {
+        // Sin la clave `config` la app conserva lo guardado (servidor viejo): por eso tiene que venir siempre.
+        $fila = ConsultoriosReglas::fila((object) ['id' => 1, 'nombre' => 'A', 'direccion' => 'B', 'telefono' => 1, 'activo' => 1], 0, 0, 0);
+
+        $this->assertArrayHasKey('config', $fila);
+        $this->assertNull($fila['config']);
+        $this->assertArrayHasKey('foto', $fila);
+        $this->assertNull($fila['foto']);
+        $this->assertContains('"config":null', json_encode($fila));
+    }
+
+    public function testLaFilaConConfigRotaTraeUnObjetoVacio()
+    {
+        $fila = ConsultoriosReglas::fila((object) ['id' => 1, 'nombre' => 'A', 'direccion' => 'B', 'telefono' => 1, 'activo' => 1, 'config' => '{roto'], 0, 0, 0);
+
+        $this->assertContains('"config":{}', json_encode($fila));
+    }
+
+    public function testElConsultorioDelCatalogoComun()
+    {
+        $c = (object) ['id' => '3', 'nombre' => 'Donado 433', 'direccion' => 'Calle Inventada 1', 'telefono' => 2914550000,
+            'foto' => 'consultorio_sin_foto.png', 'config' => null, 'activo' => 1, 'created_at' => 'x'];
+
+        $this->assertSame(
+            ['id' => 3, 'nombre' => 'Donado 433', 'direccion' => 'Calle Inventada 1', 'telefono' => 2914550000,
+             'foto' => 'consultorio_sin_foto.png', 'config' => null],
+            ConsultoriosReglas::delCatalogo($c)
+        );
+    }
+
+    public function testElConsultorioDelCatalogoComunTraeElEstiloComoObjeto()
+    {
+        $c = (object) ['id' => 3, 'nombre' => 'A', 'direccion' => 'B', 'telefono' => 1, 'foto' => 'f.png', 'config' => '[]'];
+
+        $this->assertSame(
+            '{"id":3,"nombre":"A","direccion":"B","telefono":1,"foto":"f.png","config":{}}',
+            json_encode(ConsultoriosReglas::delCatalogo($c))
+        );
     }
 }

@@ -315,7 +315,7 @@ cualquier usuario con token ve o edita cualquier ficha. Esta sección solo cubre
 | Método | Ruta | Notas |
 |---|---|---|
 | GET | `medicos/{id}/foto` | Foto del médico (`public/images/medicos`), imagen binaria, sin token. 404 `sin_foto` si no tiene |
-| GET | `catalogos` | `consultorios`, `especialidades`, `medicos` (con `tiene_horarios`, `tiene_agenda` y `visible_en_turnos`), `obras_sociales`, `feriados` (desde 60 días atrás), `modulos`, `receta_estados`, `tipos_turno`, `hoy` |
+| GET | `catalogos` | `consultorios` (con `foto` y `config`: ver «Estilo e ícono del consultorio»), `especialidades`, `medicos` (con `tiene_horarios`, `tiene_agenda` y `visible_en_turnos`), `obras_sociales`, `feriados` (desde 60 días atrás), `modulos`, `receta_estados`, `tipos_turno`, `hoy` |
 | GET | `obras-sociales?medico_id` | Obras sociales del médico con `activo`, `importe`, `importe_reserva` |
 | POST | `obras-sociales` | `medico_id`, `obra_social_id`, `[activo]`, `[importe]` |
 | GET | `mensajes?medico_id` | Mensajes especiales del médico |
@@ -979,7 +979,7 @@ Todos, activos e inactivos, en orden de id (`GET consultorios` también estaba l
 dejar claro que es el catálogo del administrador):
 
 ```json
-{"ok":true,"consultorios":[{"id":3,"nombre":"Consultorio Centro","direccion":"Calle Inventada 123","telefono":"2914550000","activo":1,"medicos_activos":4,"secretarias_activas":2,"turnos_por_delante":0}]}
+{"ok":true,"consultorios":[{"id":3,"nombre":"Consultorio Centro","direccion":"Calle Inventada 123","telefono":"2914550000","activo":1,"medicos_activos":4,"secretarias_activas":2,"turnos_por_delante":0,"foto":"consultorio_sin_foto.png","config":null}]}
 ```
 
 - `medicos_activos`: médicos con `activo = 1` que atienden ahí (su `medicos.consultorio` o un horario activo en ese
@@ -1005,7 +1005,8 @@ nunca más de 255). Teléfono: se quitan espacios, guiones y paréntesis y tiene
 guardar (igual que en la pantalla web) y la respuesta trae el teléfono como quedó.
 
 `consultorio` es siempre `{"id", "nombre", "direccion", "telefono", "activo", "medicos_activos", "secretarias_activas",
-"turnos_por_delante"}` (un consultorio viejo sin nombre viene con `nombre: ""`).
+"turnos_por_delante", "foto", "config"}` (un consultorio viejo sin nombre viene con `nombre: ""`). `foto` y `config` son de la
+spec 010 de Salud 360: ver «Estilo e ícono del consultorio».
 
 #### `PUT consultorios/{id}/activo` (cuerpo `{"activo": true|false}`)
 
@@ -1022,6 +1023,103 @@ no existe responde el `404` de Laravel **sin** `codigo`.
 Prueba contra la copia local: crear «PRUEBA SALUD360 CONSULTORIO», vincularle una secretaria y un turno de prueba por
 delante, intentar desactivar (409), sacar el turno, desactivar, reactivar por `POST` y borrarlo todo a mano, volviendo los
 `AUTO_INCREMENT`; `CHECKSUM TABLE consultorios, medicos, secretaria_consultorios, turno_registrados` igual antes y después.
+
+### Estilo e ícono del consultorio (spec 010 de Salud 360)
+
+Lo mismo que la pantalla web «Admin Consultorios» («Configurar Estilos» y «Foto»), desde el panel de la app. Dos
+diferencias con la web: **guardar el estilo nunca toca el ícono** (en la web, «Actualizar» sin archivo deja el consultorio
+sin ícono) y **la imagen se valida**. Reglas puras en `EstiloConsultorioReglas` e `IconoConsultorioReglas` (con phpunit);
+controlador `ConsultorioEstiloController`.
+
+| Método | Ruta | Quién | Qué hace |
+|---|---|---|---|
+| PUT | `consultorios/{id}/estilo` | admin | Cuerpo `{"estilo": {...las 6 claves}}` o `{"estilo": null}` (volver al estilo por defecto del sitio; repetirlo es ok). Escribe solo `config` y `updated_at` |
+| POST | `consultorios/{id}/icono` | admin | Multipart, campo `icono`. La guarda como la web: 300 × 300 (sin conservar la proporción) en `images/consultorios/` de la carpeta pública, con nombre nuevo `c<id>_<segundos>_<azar>.<png\|jpg>`. Escribe solo `foto` y `updated_at`; **no borra** el archivo anterior (la web tampoco) |
+| DELETE | `consultorios/{id}/icono` | admin | `foto = "consultorio_sin_foto.png"`. Idempotente |
+| GET | `consultorios/{id}/icono` | cualquier usuario de la app | Los bytes, con su `Content-Type` real (`finfo`) y `Cache-Control: private, max-age=86400`. El consultorio puede estar inactivo. Busca el archivo como `medicos/{id}/foto`: carpeta pública, `DOCUMENT_ROOT`, `../public_html` y, por último, su URL |
+
+Las tres que cambian algo responden `200 {"ok":true,"consultorio":{...}}` con la fila de `consultorios-admin` (incluye
+`foto` y `config`).
+
+**El estilo.** Las seis claves que ya guarda la web en `consultorios.config`:
+
+| Clave | Formato |
+|---|---|
+| `color_primario`, `color_secundario`, `color_terciario`, `titulo_color`, `subtitulo_color` | Seis dígitos hexadecimales, con o sin `#`, sin distinguir mayúsculas; se guarda `#` + minúsculas. Tres dígitos o nombres son inválidos |
+| `titulo_tipo_letra` | Exactamente uno de los valores CSS del `<select>` de la web: `Arial, sans-serif`, `Helvetica, sans-serif`, `'Times New Roman', serif`, `Georgia, serif`, `Verdana, sans-serif`, `'Trebuchet MS', sans-serif`, `'Segoe UI', sans-serif` |
+
+Faltan las seis → `422 datos_invalidos` con `campo` (la clave, o `estilo` si falta o no es un objeto). Las claves de más
+se ignoran.
+
+**`config` en `catalogos` y `consultorios-admin`.** Viene **siempre**: `null` = sin estilo propio; un objeto = lo que haya
+guardado, tal cual (puede estar a medias si lo guardó la web; `{}` si el JSON de la columna está roto o la web guardó
+`[]`). Sin la clave, la app entiende «turnos viejo» y conserva lo que tenía. `foto` es el nombre del archivo y hace de
+versión del ícono (cambia con cada subida); `consultorio_sin_foto.png` = sin ícono.
+
+**La imagen** se reconoce por el contenido (firma), no por el nombre ni el `Content-Type`. Errores `422`, en este orden:
+
+| `codigo` | Cuándo | `mensaje` |
+|---|---|---|
+| `imagen_grande` | Más de 2 097 152 bytes (también el error de tamaño de PHP o un cuerpo que pasó `post_max_size`) | La imagen supera los 2 MB. |
+| `imagen_tipo` | No es PNG ni JPEG (HEIC, WebP, GIF…) | Solo PNG o JPEG. Si es HEIC, WebP o GIF, exportala como JPEG. |
+| `imagen_danada` | Archivo vacío, subida incompleta, sin `icono`, `getimagesize` sin medidas o Intervention no la abre | La imagen está dañada o no se puede abrir. |
+| `imagen_dimensiones` | Más de 4096 px de lado | La imagen mide más de 4096 píxeles de lado. |
+
+Un `413` del servidor web no llega a Laravel: la app lo trata como `imagen_grande`.
+
+**Errores comunes:** `403 sin_permiso` (no es admin; no aplica a `GET icono`), `404 consultorio_no_encontrado`,
+`409 consultorio_inactivo` (guardar, subir y quitar: «El consultorio está inactivo: activalo para cambiar el estilo o el
+ícono.»). `GET icono` además: `404 sin_icono` (sin ícono propio) y `404 icono_no_encontrado` (falta el archivo). Un
+turnos sin estas rutas responde el `404` de Laravel **sin** `codigo`: así lo distingue la app.
+
+```bash
+# Datos inventados
+curl -s -X PUT "$B/consultorios/16/estilo" -H 'Accept: application/json' -H "Authorization: Bearer $T" \
+  -H 'Content-Type: application/json' \
+  -d '{"estilo":{"color_primario":"1A5276","color_secundario":"#2e86c1","color_terciario":"#85c1e9","titulo_color":"#ffffff","subtitulo_color":"#d4e6f1","titulo_tipo_letra":"Georgia, serif"}}'
+# → {"ok":true,"consultorio":{"id":16,...,"foto":"consultorio_sin_foto.png","config":{"color_primario":"#1a5276",...}}}
+curl -s -X POST "$B/consultorios/16/icono" -H 'Accept: application/json' -H "Authorization: Bearer $T" -F 'icono=@logo.png'
+# → {"ok":true,"consultorio":{"id":16,...,"foto":"c16_1798034647_c2b5886f.png",...}}
+curl -s -X POST "$B/consultorios/16/icono" -H 'Accept: application/json' -H "Authorization: Bearer $T" -F 'icono=@logo.gif'
+# → 422 {"ok":false,"mensaje":"Solo PNG o JPEG. Si es HEIC, WebP o GIF, exportala como JPEG.","codigo":"imagen_tipo"}
+```
+
+Prueba contra la copia local (2026-12-23, solo sobre un consultorio inventado creado con `POST consultorios` y después
+desactivado; tokens de prueba creados con `TokenService::crear` y borrados al final): `CHECKSUM TABLE consultorios` de
+la tabla sin la fila de prueba igual al de antes. Limpieza de la fila de prueba (cuando ya no haga falta):
+`DELETE FROM consultorios WHERE id = <id> AND nombre = 'Prueba Spec010 Inventado'`, volver el `AUTO_INCREMENT` y borrar
+sus archivos `public/images/consultorios/c<id>_*`.
+
+#### Login web con los colores del consultorio (sin sesión)
+
+| Método | Ruta | Respuesta |
+|---|---|---|
+| GET | `publico/consultorios/{id}` | `200 {"ok":true,"consultorio":{"id","nombre","estilo","icono_version"}}`. `estilo` es `config` (como en `catalogos`: `null`, objeto o `{}`); `icono_version` es el nombre del archivo o `null`. Nada de dirección, teléfono ni médicos |
+| GET | `publico/consultorios/{id}/icono` | `200` bytes con su tipo real y `Cache-Control: public, max-age=86400` (la app agrega `?v=<versión>`, que se ignora). `404 sin_icono` si no tiene ícono propio; `404 icono_no_encontrado` si falta el archivo |
+
+- **Solo consultorios publicados** (`ConsultorioPublicadoReglas`): activos y que no estén en `publico.ocultar_en_web`
+  (`PUBLICO_OCULTAR_EN_WEB`), o que estén en `publico.consultorios` (`PUBLICO_CONSULTORIOS`). Es el mismo criterio que la web
+  pública y la API pública; no hay campos nuevos.
+- Inexistente, inactivo y no publicado: las dos rutas responden **exactamente el mismo cuerpo**,
+  `404 {"ok":false,"codigo":"consultorio_no_disponible","mensaje":"El consultorio no está disponible."}`. Una ruta que no
+  existe (turnos viejo, id no numérico) da el `404` de Laravel **sin** `codigo`.
+- Sin token (si viene uno, se ignora), solo `GET`. Están **fuera** del grupo `salud360` y dentro del prefijo
+  `api/salud360`, así que `Salud360Cors` responde `Access-Control-Allow-Origin: *` sin `Allow-Credentials` a cualquier origen.
+- Límite: `throttle.publico:60,1,login_consultorio`, **un contador por IP para las dos rutas**. Al pasarse:
+  `429 {"ok":false,"mensaje":"Hiciste demasiados intentos seguidos. Esperá unos minutos y volvé a probar.","codigo":"limite"}`,
+  con `Retry-After` y los `X-RateLimit-*`. Ojo: el grupo `api` ya trae `throttle:60,1` por IP, compartido con toda la API;
+  corre antes y tiene el mismo tope, así que en la práctica corta ese. Por eso `App\Exceptions\Handler` arma este cuerpo
+  para un `ThrottleRequestsException` **solo** en `api/salud360/publico/*` (`ConsultorioPublicadoReglas::esRutaDelLogin` y
+  `cuerpoDeLimite`). El resto de la aplicación (también la API pública `api/publico/...`) sigue con el 429 genérico de
+  Laravel.
+
+```bash
+# Datos inventados
+curl -s "$B/publico/consultorios/16" -H 'Origin: http://localhost:8080'
+# → {"ok":true,"consultorio":{"id":16,"nombre":"Prueba Spec010 Inventado","estilo":{"color_primario":"#7b1fa2",...},"icono_version":"c16_1798034689_dc6a15d2.png"}}
+curl -s "$B/publico/consultorios/999999"
+# → 404 {"ok":false,"codigo":"consultorio_no_disponible","mensaje":"El consultorio no está disponible."}
+```
 
 ### Recetas
 

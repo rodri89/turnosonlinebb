@@ -22,11 +22,14 @@ use Illuminate\Support\Facades\DB;
  */
 class ConsultoriosController extends Salud360Controller
 {
+    /** Las columnas de la fila del catálogo; `foto` y `config` son de la spec 010 de Salud 360 (ícono y estilo). */
+    const COLUMNAS = ['id', 'nombre', 'direccion', 'telefono', 'activo', 'foto', 'config'];
+
     /**
      * GET consultorios-admin
      *
      * Todos, activos e inactivos, en orden de id: `{ok, consultorios: [{id, nombre, direccion, telefono, activo,
-     * medicos_activos, secretarias_activas, turnos_por_delante}]}`.
+     * medicos_activos, secretarias_activas, turnos_por_delante, foto, config}]}`.
      */
     public function index(Request $request)
     {
@@ -36,7 +39,7 @@ class ConsultoriosController extends Salud360Controller
         $medicos = $this->medicosActivos();
         $secretarias = $this->secretariasActivas();
         $turnos = $this->turnosPorDelante();
-        $consultorios = DB::table('consultorios')->orderBy('id')->get(['id', 'nombre', 'direccion', 'telefono', 'activo'])
+        $consultorios = DB::table('consultorios')->orderBy('id')->get(self::COLUMNAS)
             ->map(function ($c) use ($medicos, $secretarias, $turnos) {
                 $id = (int) $c->id;
                 return ConsultoriosReglas::fila(
@@ -231,9 +234,15 @@ class ConsultoriosController extends Salud360Controller
             ->count();
     }
 
+    /** La fila del catálogo de un consultorio, para las respuestas de ConsultorioEstiloController (spec 010). */
+    public function filaDe($id)
+    {
+        return $this->consultorio($id);
+    }
+
     private function consultorio($id)
     {
-        $fila = DB::table('consultorios')->where('id', (int) $id)->first(['id', 'nombre', 'direccion', 'telefono', 'activo']);
+        $fila = DB::table('consultorios')->where('id', (int) $id)->first(self::COLUMNAS);
         $medicos = $this->medicosActivos();
         $secretarias = $this->secretariasActivas();
         $id = (int) $id;
