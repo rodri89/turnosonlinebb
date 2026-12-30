@@ -95,6 +95,10 @@ Route::group(['prefix' => 'salud360', 'namespace' => 'Api\Salud360'], function (
         Route::post('consultorios/{id}/icono', 'ConsultorioEstiloController@subirIcono')->where('id', '[0-9]+');
         Route::delete('consultorios/{id}/icono', 'ConsultorioEstiloController@quitarIcono')->where('id', '[0-9]+');
         Route::get('consultorios/{id}/icono', 'ConsultorioEstiloController@icono')->where('id', '[0-9]+');
+        // Foto del médico (spec 013 de Salud 360): subir y quitar, solo el administrador, médicos activos o no. Pedirla sigue
+        // siendo el `GET medicos/{id}/foto` público de arriba.
+        Route::post('medicos/{id}/foto', 'MedicoFotoController@subir')->where('id', '[0-9]+');
+        Route::delete('medicos/{id}/foto', 'MedicoFotoController@quitar')->where('id', '[0-9]+');
         Route::get('mensajes', 'CatalogoController@mensajes');
         Route::post('mensajes', 'CatalogoController@guardarMensaje');
         Route::put('mensajes/{id}', 'CatalogoController@actualizarMensaje');

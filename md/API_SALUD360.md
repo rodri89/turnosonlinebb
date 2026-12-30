@@ -315,6 +315,8 @@ cualquier usuario con token ve o edita cualquier ficha. Esta sección solo cubre
 | Método | Ruta | Notas |
 |---|---|---|
 | GET | `medicos/{id}/foto` | Foto del médico (`public/images/medicos`), imagen binaria, sin token. 404 `sin_foto` si no tiene |
+| POST | `medicos/{id}/foto` | Subir la foto del médico (multipart `foto`), solo administrador: ver «Foto del médico (spec 013 de Salud 360)» |
+| DELETE | `medicos/{id}/foto` | Quitar la foto (vuelve a `medico_sin_foto.png`), solo administrador: ver «Foto del médico» |
 | GET | `catalogos` | `consultorios` (con `foto` y `config`: ver «Estilo e ícono del consultorio»), `especialidades`, `medicos` (con `tiene_horarios`, `tiene_agenda` y `visible_en_turnos`), `obras_sociales`, `feriados` (desde 60 días atrás), `modulos`, `receta_estados`, `tipos_turno`, `hoy` |
 | GET | `obras-sociales?medico_id` | Obras sociales del médico con `activo`, `importe`, `importe_reserva` |
 | POST | `obras-sociales` | `medico_id`, `obra_social_id`, `[activo]`, `[importe]` |
@@ -1157,6 +1159,28 @@ curl -s "$B/publico/consultorios/16" -H 'Origin: http://localhost:8080'
 curl -s "$B/publico/consultorios/999999"
 # → 404 {"ok":false,"codigo":"consultorio_no_disponible","mensaje":"El consultorio no está disponible."}
 ```
+
+### Foto del médico (spec 013 de Salud 360)
+
+La misma foto que muestra la web de turnos (`medicos.foto`, archivos en `public/images/medicos/`). Pedirla sigue siendo el
+`GET medicos/{id}/foto` público de siempre (sin token); subirla y quitarla son pedidos con sesión, **solo del
+administrador** (`403 sin_permiso`), para cualquier médico existente, activo o no (`404 medico_no_encontrado`). Reglas en
+`App\Services\Salud360\FotoMedicoReglas`; controlador `MedicoFotoController`.
+
+| Método | Ruta | Qué hace | Respuestas |
+|---|---|---|---|
+| POST | `medicos/{id}/foto` | Multipart, campo `foto`. Valida como el ícono del consultorio y guarda el cuadrado del centro en 300 × 300 (`fit`, sin deformar) con un nombre nuevo `m<id>_<segundos>_<azar>.<png\|jpg>`. Escribe solo `foto` y `updated_at`. **No borra** el archivo anterior | `200 {"ok":true,"medico":{"id":44,"foto":"m44_1798652588_b545f005.png"}}` · 403 `sin_permiso` · 404 `medico_no_encontrado` · 422 `imagen_*` |
+| DELETE | `medicos/{id}/foto` | `foto = "medico_sin_foto.png"`. No borra archivos. Repetirlo es ok | `200 {"ok":true,"medico":{"id":44,"foto":"medico_sin_foto.png"}}` · 403 · 404 `medico_no_encontrado` |
+
+- **Validación** (la de `IconoConsultorioReglas`, mismos códigos y textos): solo PNG o JPEG reconocidos por el contenido
+  (`imagen_tipo`), hasta 2 MB (`imagen_grande`; también si PHP descartó el cuerpo), hasta 4096 px de lado
+  (`imagen_dimensiones`), y `imagen_danada` si no se puede abrir o si el pedido no trae el archivo.
+- **Diferencias con la pantalla web** (`actualizar_foto`): la web deforma a 300 × 300 (`resize`), no valida y usa el nombre
+  original del archivo; quitar en la web es mandar el formulario sin archivo.
+- **Versión:** el nombre del archivo cambia con cada subida. La API pública (`GET /api/publico/consultorios/{id}`) informa
+  `foto_url` con esa versión en `?v=` (ver más abajo); `GET medicos/{id}/foto` ignora la query string.
+- `GET medicos/{id}/foto?v=<versión>`: se acepta y se descarta `v` (los mismos bytes con o sin `v`).
+- Un turnos sin estos pedidos responde 404 sin `codigo` (ruta inexistente).
 
 ### Recetas
 

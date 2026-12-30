@@ -97,7 +97,7 @@ queda fuera de esta versión). El turno siempre se registra en el consultorio de
     {
       "id": 44, "nombre": "Ana", "apellido": "Pérez",
       "especialidad": {"id": 1, "nombre": "Pediatría"},
-      "foto_url": "https://turnosonlinebb.com/api/salud360/medicos/44/foto",
+      "foto_url": "https://turnosonlinebb.com/api/salud360/medicos/44/foto?v=anabela.png1723603507.png",
       "tipos_turno": [{"id": 1, "nombre": "Consulta"}],
       "primer_control_doble": false,
       "ventana_dias": 180,
@@ -108,7 +108,9 @@ queda fuera de esta versión). El turno siempre se registra en el consultorio de
 ```
 
 - `nombre` del consultorio: si está vacío se usa la dirección. `telefono` siempre es texto.
-- `foto_url`: `null` si el médico no tiene foto (misma regla que `GET /api/salud360/medicos/{id}/foto`).
+- `foto_url`: `null` si el médico no tiene foto (misma regla que `GET /api/salud360/medicos/{id}/foto`). Desde la spec 013 de
+  Salud 360 lleva la versión de la foto en `?v=` (el nombre del archivo, codificado): cambia cuando se sube otra foto, así
+  quien la guarda sabe cuándo volver a pedirla. El pedido ignora `v`: la dirección sin `?v=` sigue andando igual.
 - `tipos_turno`: `TipoTurnoService::habilitadosConNombre` sin videollamada; si no tiene ninguno, `[{1, "Consulta"}]`.
   Si hay más de uno, el sitio le pide al paciente que elija.
 - `primer_control_doble`: módulo 3. Con `primer_control=1` los horarios vienen de a pares.

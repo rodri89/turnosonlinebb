@@ -7,6 +7,7 @@ use App\Http\Controllers\PacienteController;
 use App\Http\Controllers\TurnoController;
 use App\Services\MercadoPago\TurnoPagoIntentService;
 use App\Services\Salud360\AgendaService;
+use App\Services\Salud360\FotoMedicoReglas;
 use App\Services\TipoTurnoService;
 use App\TurnoRegistrado;
 use Illuminate\Http\Request;
@@ -141,7 +142,9 @@ class ReservaPublicaService
                 'id' => (int) $m->especialidad,
                 'nombre' => $esp !== null ? (string) $esp->nombre : null,
             ],
-            'foto_url' => ReservaPublicaReglas::tieneFoto($m->foto) ? url('/api/salud360/medicos/' . (int) $m->id . '/foto') : null,
+            // Spec 013 de Salud 360: la misma dirección de siempre con la versión de la foto en `?v=` (el pedido la ignora); null
+            // en los mismos casos que antes (RF-15b).
+            'foto_url' => FotoMedicoReglas::urlPublica(url('/'), (int) $m->id, $m->foto),
             'tipos_turno' => ReservaPublicaReglas::tiposTurnoOfrecidos($this->tipos->habilitadosConNombre($m->id)),
             'primer_control_doble' => in_array(self::MODULO_PRIMER_CONTROL_DOBLE, $modulos, true),
             'ventana_dias' => $this->agenda->ventanaDias($m->id),
