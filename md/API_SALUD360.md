@@ -1024,6 +1024,43 @@ Prueba contra la copia local: crear «PRUEBA SALUD360 CONSULTORIO», vincularle 
 delante, intentar desactivar (409), sacar el turno, desactivar, reactivar por `POST` y borrarlo todo a mano, volviendo los
 `AUTO_INCREMENT`; `CHECKSUM TABLE consultorios, medicos, secretaria_consultorios, turno_registrados` igual antes y después.
 
+#### `PUT consultorios/{id}` (cuerpo `{"nombre", "direccion", "telefono"}`) — spec 010 de Salud 360, cambio del 2026-12-28
+
+Edita nombre, dirección y teléfono de un consultorio **activo**, desde «Editar» en la pestaña «Consultorios» de la app.
+Reglas puras en `ConsultoriosReglas::validarEdicion`, `decidirEdicion` y `mismosDatos` (con phpunit). Chequeos, en este
+orden:
+
+| HTTP | `codigo` | Cuándo |
+|---|---|---|
+| 403 | `sin_permiso` | No es administrador |
+| 404 | `consultorio_no_encontrado` | El id no existe (una ruta que no existe, por ejemplo un id no numérico, da el 404 de Laravel **sin** `codigo`) |
+| 409 | `consultorio_inactivo` | El consultorio está inactivo («El consultorio está inactivo: activalo para cambiar sus datos, el estilo o el ícono.») |
+| 422 | `datos_invalidos` + `campo` | `nombre`, `direccion` o `telefono` no sirven (el mensaje dice por qué) |
+| 409 | `duplicado` + `consultorio` | **Otro** consultorio **activo** tiene el mismo nombre normalizado (la normalización del alta); los inactivos y el propio no cuentan. `consultorio` es el existente |
+
+- Nombre y dirección: como el alta (obligatorios, sin espacios de más, hasta el largo real de su columna).
+- Teléfono **opcional**: vacío, nulo o ausente se guarda como `0` (la columna es `bigint` obligatoria); si viene, se quitan
+  espacios, guiones y paréntesis y tiene que quedar solo dígitos, hasta 15. Se responde como quedó guardado (sin el 0
+  inicial; `0` = sin teléfono).
+- Escribe solo `nombre`, `direccion`, `telefono` y `updated_at`, con la tabla bloqueada (como el alta); **no toca** `foto`,
+  `config` ni `activo`. Con los mismos datos no escribe nada (tampoco `updated_at`) y responde 200.
+- Respuesta `200 {"ok":true,"consultorio":{...}}` con la fila de `consultorios-admin` (incluye `foto` y `config`).
+
+```bash
+# Datos inventados
+curl -s -X PUT "$B/consultorios/16" -H 'Accept: application/json' -H "Authorization: Bearer $T" \
+  -H 'Content-Type: application/json' -d '{"nombre":"  Prueba Spec010   Editado ","direccion":" Calle Editada 456 ","telefono":"0291-455 0000"}'
+# → {"ok":true,"consultorio":{"id":16,"nombre":"Prueba Spec010 Editado","direccion":"Calle Editada 456","telefono":"2914550000",...,"foto":"c16_….png","config":{...}}}
+curl -s -X PUT "$B/consultorios/16" ... -d '{"nombre":"Prueba Spec010 Editado","direccion":"Calle Editada 456","telefono":""}'
+# → 200, "telefono":"0"
+curl -s -X PUT "$B/consultorios/16" ... -d '{"nombre":"prueba spec010 OTRO inventado","direccion":"Calle Editada 456"}'
+# → 409 {"ok":false,"mensaje":"Ya existe el consultorio «Prueba Spec010 Otro Inventado» en turnos.","codigo":"duplicado","consultorio":{...}}
+```
+
+Prueba contra la copia local (2026-12-29, solo sobre consultorios inventados: el 16 activado un momento y uno creado con
+`POST consultorios` para el duplicado; tokens de prueba de administrador y de médico borrados al final): `CHECKSUM TABLE
+consultorios`, los conteos y el `AUTO_INCREMENT` quedaron como antes.
+
 ### Estilo e ícono del consultorio (spec 010 de Salud 360)
 
 Lo mismo que la pantalla web «Admin Consultorios» («Configurar Estilos» y «Foto»), desde el panel de la app. Dos

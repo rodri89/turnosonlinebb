@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Consultorios desde el panel del administrador de la app Salud 360 (spec 007): el catálogo completo, el alta o
- * reactivación y activar/desactivar. El catálogo común (`GET catalogos`) sigue trayendo solo los activos.
+ * reactivación y activar/desactivar; desde la spec 010 de Salud 360, también editar nombre, dirección y teléfono. El catálogo común (`GET catalogos`) sigue trayendo solo los activos.
  *
  * Desactivar no toca médicos, horarios, turnos ni el vínculo de las secretarias (que dejan de verlo porque las consultas
  * de la secretaria filtran `consultorios.activo = 1`, y lo vuelven a ver al reactivarlo). Un consultorio con turnos por
@@ -113,6 +113,81 @@ class ConsultoriosController extends Salud360Controller
             default:
                 return $this->ok(['resultado' => 'creado', 'consultorio' => $consultorio], 201);
         }
+    }
+
+    /**
+     * PUT consultorios/{id}  {nombre, direccion, telefono}  (spec 010 de Salud 360, cambio del 2026-12-28)
+     *
+     * Edita nombre, dirección y teléfono de un consultorio **activo**. En este orden:
+     * - no es administrador → `403 sin_permiso`;
+     * - no existe → `404 consultorio_no_encontrado` (una ruta que no existe da el 404 de Laravel sin `codigo`);
+     * - inactivo → `409 consultorio_inactivo`;
+     * - datos inválidos → `422 datos_invalidos` con `campo` (`nombre`, `direccion` o `telefono`); nombre y dirección como
+     *   el alta; el teléfono es opcional y vacío se guarda como `0`;
+     * - otro consultorio **activo** con el mismo nombre normalizado → `409 duplicado` con `consultorio` (el existente);
+     * - si no, `200 {ok, consultorio}` con la fila de `consultorios-admin` (con `foto` y `config`).
+     * Escribe solo `nombre`, `direccion`, `telefono` y `updated_at`, con la tabla bloqueada (como el alta). Con los mismos
+     * datos no escribe nada (tampoco `updated_at`) y responde 200.
+     */
+    public function editar(Request $request, $id)
+    {
+        if (!$this->esAdmin($request->user())) {
+            return $this->error('Solo el administrador puede editar consultorios.', 403, 'sin_permiso');
+        }
+        $consultorioId = (int) $id;
+        $leido = ConsultoriosReglas::validarEdicion(
+            $request->all(),
+            ConsultoriosReglas::maximoEfectivo($this->largoDeLaColumna('nombre'), ConsultoriosReglas::LARGO_NOMBRE_CONOCIDO),
+            ConsultoriosReglas::maximoEfectivo($this->largoDeLaColumna('direccion'), ConsultoriosReglas::LARGO_DIRECCION_CONOCIDO)
+        );
+
+        $resultado = DB::transaction(function () use ($consultorioId, $leido) {
+            $todos = DB::table('consultorios')->lockForUpdate()->orderBy('id')->get(['id', 'nombre', 'direccion', 'telefono', 'activo'])->all();
+            $fila = null;
+            foreach ($todos as $c) {
+                if ((int) $c->id === $consultorioId) {
+                    $fila = $c;
+                    break;
+                }
+            }
+            if ($fila === null) {
+                return ['error' => 'no_existe'];
+            }
+            if ((int) $fila->activo !== 1) {
+                return ['error' => 'inactivo'];
+            }
+            if (isset($leido['error'])) {
+                return ['error' => 'datos'];
+            }
+            $decision = ConsultoriosReglas::decidirEdicion($consultorioId, $leido['nombre'], $todos);
+            if ($decision['accion'] === EspecialidadesReglas::DUPLICADO) {
+                return ['error' => 'duplicado', 'id' => $decision['id']];
+            }
+            if (!ConsultoriosReglas::mismosDatos($fila, $leido)) {
+                DB::table('consultorios')->where('id', $consultorioId)->update([
+                    'nombre' => $leido['nombre'],
+                    'direccion' => $leido['direccion'],
+                    'telefono' => $leido['telefono'],
+                    'updated_at' => now(),
+                ]);
+            }
+            return [];
+        });
+
+        if (isset($resultado['error'])) {
+            switch ($resultado['error']) {
+                case 'no_existe':
+                    return $this->error('El consultorio ya no existe en turnos.', 404, 'consultorio_no_encontrado');
+                case 'inactivo':
+                    return $this->error(ConsultoriosReglas::MENSAJE_INACTIVO_AL_EDITAR, 409, 'consultorio_inactivo');
+                case 'datos':
+                    return $this->error($leido['mensaje'], 422, $leido['error'], ['campo' => $leido['campo']]);
+                default:
+                    $existente = $this->consultorio($resultado['id']);
+                    return $this->error('Ya existe el consultorio «' . $existente['nombre'] . '» en turnos.', 409, 'duplicado', ['consultorio' => $existente]);
+            }
+        }
+        return $this->ok(['consultorio' => $this->consultorio($consultorioId)]);
     }
 
     /**

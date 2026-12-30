@@ -87,6 +87,8 @@ Route::group(['prefix' => 'salud360', 'namespace' => 'Api\Salud360'], function (
         Route::get('consultorios-admin', 'ConsultoriosController@index');
         Route::post('consultorios', 'ConsultoriosController@crear');
         Route::put('consultorios/{id}/activo', 'ConsultoriosController@cambiarActivo')->where('id', '[0-9]+');
+        // Spec 010 de Salud 360 (cambio del 2026-12-28): editar nombre, dirección y teléfono (solo el administrador, solo activos).
+        Route::put('consultorios/{id}', 'ConsultoriosController@editar')->where('id', '[0-9]+');
         // Estilo e ícono del consultorio (spec 010): guardar el estilo, subir y quitar el ícono (solo el administrador y
         // solo consultorios activos) y pedir el ícono (cualquier usuario de la app).
         Route::put('consultorios/{id}/estilo', 'ConsultorioEstiloController@estilo')->where('id', '[0-9]+');

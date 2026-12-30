@@ -12,6 +12,8 @@ namespace App\Services\Salud360;
  * - Alta: el mismo nombre normalizado y la misma decisión que las especialidades (EspecialidadesReglas): una activa →
  *   duplicado; si no, una inactiva → se reactiva **sin cambiar sus datos**; si no, se crea.
  * - Desactivar: solo sin turnos por delante.
+ * - Editar (spec 010 de Salud 360): nombre y dirección como el alta; teléfono opcional (vacío = 0); duplicado solo contra
+ *   **otro** consultorio **activo**.
  *
  * Compatible con PHP 7.1 / Laravel 5.8.
  */
@@ -88,6 +90,101 @@ class ConsultoriosReglas
             $c = (array) $c;
             return isset($c['nombre']) && is_string($c['nombre']) && trim($c['nombre']) !== '';
         })));
+    }
+
+    // ------------------------------------------------------------------
+    // Spec 010 de Salud 360 (cambio del 2026-12-28): editar nombre, dirección y teléfono (`PUT consultorios/{id}`)
+    // ------------------------------------------------------------------
+
+    /** Acción de [decidirEdicion] cuando no hay otro activo con el mismo nombre. */
+    const EDITAR = 'editar';
+
+    const MENSAJE_INACTIVO_AL_EDITAR = 'El consultorio está inactivo: activalo para cambiar sus datos, el estilo o el ícono.';
+
+    /**
+     * Valida el cuerpo de `PUT consultorios/{id}`: como [validarAlta], pero el teléfono es **opcional**: vacío, nulo o
+     * ausente se guarda como `0` (la columna es `bigint` obligatoria). El teléfono vuelve como lo guarda la columna: solo
+     * dígitos y sin ceros adelante (`0291-455 0000` → `2914550000`; `000` → `0`).
+     * Devuelve ['nombre', 'direccion', 'telefono'] o ['error' => 'datos_invalidos', 'campo' => ..., 'mensaje' => ...].
+     */
+    public static function validarEdicion(array $cuerpo, $maximoNombre, $maximoDireccion)
+    {
+        $nombre = self::limpiar(isset($cuerpo['nombre']) ? $cuerpo['nombre'] : null);
+        if ($nombre === '') {
+            return self::fallaEn('nombre', 'Falta el nombre del consultorio.');
+        }
+        if (mb_strlen($nombre, 'UTF-8') > (int) $maximoNombre) {
+            return self::fallaEn('nombre', 'El nombre del consultorio puede tener hasta ' . (int) $maximoNombre . ' caracteres.');
+        }
+        $direccion = self::limpiar(isset($cuerpo['direccion']) ? $cuerpo['direccion'] : null);
+        if ($direccion === '') {
+            return self::fallaEn('direccion', 'Falta la dirección del consultorio.');
+        }
+        if (mb_strlen($direccion, 'UTF-8') > (int) $maximoDireccion) {
+            return self::fallaEn('direccion', 'La dirección puede tener hasta ' . (int) $maximoDireccion . ' caracteres.');
+        }
+        $escrito = isset($cuerpo['telefono']) ? $cuerpo['telefono'] : null;
+        if ($escrito === null || (is_string($escrito) && trim($escrito) === '')) {
+            return ['nombre' => $nombre, 'direccion' => $direccion, 'telefono' => '0'];
+        }
+        $telefono = self::limpiarTelefono($escrito);
+        if ($telefono === null) {
+            return self::fallaEn('telefono', 'El teléfono tiene que tener solo números (hasta ' . self::MAXIMO_DIGITOS_TELEFONO . ').');
+        }
+        return ['nombre' => $nombre, 'direccion' => $direccion, 'telefono' => self::comoLaColumna($telefono)];
+    }
+
+    /**
+     * Si [nombre] choca al editar el consultorio [id]: `['accion' => 'duplicado', 'id', 'nombre']` si **otro** consultorio
+     * **activo** tiene el mismo nombre normalizado (la normalización del alta); si no, `['accion' => 'editar']`. Los
+     * inactivos y el propio no cuentan; un consultorio sin nombre no coincide.
+     */
+    public static function decidirEdicion($id, $nombre, array $existentes)
+    {
+        $buscado = EspecialidadesReglas::normalizarNombre($nombre);
+        if ($buscado === '') {
+            return ['accion' => self::EDITAR];
+        }
+        $choca = null;
+        foreach ($existentes as $fila) {
+            $fila = (array) $fila;
+            if (!isset($fila['id'], $fila['nombre']) || (int) $fila['id'] === (int) $id) {
+                continue;
+            }
+            $activo = isset($fila['activo']) && (int) $fila['activo'] === 1;
+            if (!$activo || EspecialidadesReglas::normalizarNombre($fila['nombre']) !== $buscado) {
+                continue;
+            }
+            if ($choca === null || (int) $fila['id'] < $choca['id']) {
+                $choca = ['id' => (int) $fila['id'], 'nombre' => (string) $fila['nombre']];
+            }
+        }
+        return $choca === null
+            ? ['accion' => self::EDITAR]
+            : ['accion' => EspecialidadesReglas::DUPLICADO, 'id' => $choca['id'], 'nombre' => $choca['nombre']];
+    }
+
+    /** ¿[leido] (de [validarEdicion]) es lo que ya tiene la [fila]? Entonces no se escribe nada (ni `updated_at`). */
+    public static function mismosDatos($fila, array $leido)
+    {
+        $fila = (array) $fila;
+        $telefono = isset($fila['telefono']) ? self::comoLaColumna((string) $fila['telefono']) : '0';
+        return isset($fila['nombre'], $fila['direccion'])
+            && (string) $fila['nombre'] === $leido['nombre']
+            && (string) $fila['direccion'] === $leido['direccion']
+            && $telefono === $leido['telefono'];
+    }
+
+    /** Los dígitos como los deja la columna `bigint`: sin ceros adelante (`''` o solo ceros → `0`). */
+    private static function comoLaColumna($digitos)
+    {
+        $sinCeros = ltrim((string) $digitos, '0');
+        return $sinCeros === '' ? '0' : $sinCeros;
+    }
+
+    private static function fallaEn($campo, $mensaje)
+    {
+        return ['error' => 'datos_invalidos', 'campo' => $campo, 'mensaje' => $mensaje];
     }
 
     /** RF-41: solo se desactiva si no tiene turnos por delante. */

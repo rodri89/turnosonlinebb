@@ -274,4 +274,127 @@ class Salud360ConsultoriosReglasTest extends TestCase
             json_encode(ConsultoriosReglas::delCatalogo($c))
         );
     }
+
+    // ------------------------------------------------------------------
+    // Spec 010 de Salud 360 (cambio del 2026-12-28): editar nombre, dirección y teléfono
+    // ------------------------------------------------------------------
+
+    private function editar(array $cuerpo, $nombre = 150, $direccion = 191)
+    {
+        return ConsultoriosReglas::validarEdicion($cuerpo, $nombre, $direccion);
+    }
+
+    public function testEditarRecortaNombreYDireccionYGuardaElTelefonoComoLaColumna()
+    {
+        $this->assertSame(
+            ['nombre' => 'Consultorio Prueba', 'direccion' => 'Calle Inventada 123', 'telefono' => '2914550000'],
+            $this->editar(['nombre' => '  Consultorio   Prueba ', 'direccion' => ' Calle Inventada 123  ', 'telefono' => '0291-455 0000'])
+        );
+    }
+
+    /** @dataProvider telefonosVaciosAlEditar */
+    public function testAlEditarElTelefonoVacioOAusenteSeGuardaComoCero($cuerpo)
+    {
+        $leido = $this->editar($cuerpo);
+        $this->assertArrayNotHasKey('error', $leido);
+        $this->assertSame('0', $leido['telefono']);
+    }
+
+    public function telefonosVaciosAlEditar()
+    {
+        return [
+            'ausente' => [['nombre' => 'X', 'direccion' => 'Y']],
+            'null' => [['nombre' => 'X', 'direccion' => 'Y', 'telefono' => null]],
+            'vacío' => [['nombre' => 'X', 'direccion' => 'Y', 'telefono' => '']],
+            'solo espacios' => [['nombre' => 'X', 'direccion' => 'Y', 'telefono' => '   ']],
+            'ceros' => [['nombre' => 'X', 'direccion' => 'Y', 'telefono' => '000']],
+            'el cero que informa turnos' => [['nombre' => 'X', 'direccion' => 'Y', 'telefono' => 0]],
+        ];
+    }
+
+    public function testAlEditarUnTelefonoNumericoSirve()
+    {
+        $this->assertSame('2914550000', $this->editar(['nombre' => 'X', 'direccion' => 'Y', 'telefono' => 2914550000])['telefono']);
+        $this->assertSame('123456789012345', $this->editar(['nombre' => 'X', 'direccion' => 'Y', 'telefono' => '123456789012345'])['telefono']);
+    }
+
+    /** @dataProvider edicionesInvalidas */
+    public function testAlEditarLosDatosInvalidosDicenElCampo($cuerpo, $campo, $nombre = 150, $direccion = 191)
+    {
+        $leido = $this->editar($cuerpo, $nombre, $direccion);
+        $this->assertSame('datos_invalidos', $leido['error']);
+        $this->assertSame($campo, $leido['campo']);
+        $this->assertNotEmpty($leido['mensaje']);
+    }
+
+    public function edicionesInvalidas()
+    {
+        return [
+            'sin nombre' => [['direccion' => 'Y', 'telefono' => '1'], 'nombre'],
+            'nombre vacío' => [['nombre' => '   ', 'direccion' => 'Y'], 'nombre'],
+            'nombre que no es texto' => [['nombre' => ['x'], 'direccion' => 'Y'], 'nombre'],
+            'nombre largo' => [['nombre' => str_repeat('n', 151), 'direccion' => 'Y'], 'nombre'],
+            'sin dirección' => [['nombre' => 'X'], 'direccion'],
+            'dirección larga' => [['nombre' => 'X', 'direccion' => str_repeat('d', 192)], 'direccion'],
+            'dirección larga con la columna corta' => [['nombre' => 'X', 'direccion' => str_repeat('d', 51)], 'direccion', 150, 50],
+            'teléfono con letras' => [['nombre' => 'X', 'direccion' => 'Y', 'telefono' => '291-ABC'], 'telefono'],
+            'teléfono de 16 dígitos' => [['nombre' => 'X', 'direccion' => 'Y', 'telefono' => '1234567890123456'], 'telefono'],
+            'teléfono negativo' => [['nombre' => 'X', 'direccion' => 'Y', 'telefono' => -5], 'telefono'],
+            'teléfono que no es texto' => [['nombre' => 'X', 'direccion' => 'Y', 'telefono' => ['1']], 'telefono'],
+        ];
+    }
+
+    public function testElAltaNoCambia()
+    {
+        // En el alta el teléfono sigue siendo obligatorio.
+        $this->assertSame('datos_invalidos', $this->validar($this->cuerpo(['telefono' => '']))['error']);
+    }
+
+    private function existentesAlEditar()
+    {
+        return [
+            ['id' => 3, 'nombre' => 'Dique Inventado 433', 'activo' => 1],
+            ['id' => 4, 'nombre' => 'Rincón Inventado 615', 'activo' => 0],
+            ['id' => 5, 'nombre' => '', 'activo' => 1],
+            (object) ['id' => 7, 'nombre' => 'Alameda Inventada', 'activo' => 1],
+        ];
+    }
+
+    public function testEditarConElNombreDeOtroActivoEsDuplicado()
+    {
+        $this->assertSame(
+            ['accion' => 'duplicado', 'id' => 3, 'nombre' => 'Dique Inventado 433'],
+            ConsultoriosReglas::decidirEdicion(7, '  dique  INVENTADO 433 ', $this->existentesAlEditar())
+        );
+        $this->assertSame('duplicado', ConsultoriosReglas::decidirEdicion(3, 'Alameda Inventada', $this->existentesAlEditar())['accion'], 'también con objetos de DB::table');
+    }
+
+    public function testEditarConSuPropioNombreOConElDeUnInactivoNoEsDuplicado()
+    {
+        $this->assertSame(['accion' => 'editar'], ConsultoriosReglas::decidirEdicion(3, 'DIQUE inventado 433', $this->existentesAlEditar()), 'el mismo consultorio');
+        $this->assertSame(['accion' => 'editar'], ConsultoriosReglas::decidirEdicion(3, 'Rincon Inventado 615', $this->existentesAlEditar()), 'el otro está inactivo');
+        $this->assertSame(['accion' => 'editar'], ConsultoriosReglas::decidirEdicion(3, 'Nombre nuevo', $this->existentesAlEditar()));
+    }
+
+    public function testUnConsultorioSinNombreNoCoincide()
+    {
+        $this->assertSame(['accion' => 'editar'], ConsultoriosReglas::decidirEdicion(3, ' ', $this->existentesAlEditar()));
+    }
+
+    public function testMismosDatosComparaComoLaBase()
+    {
+        $fila = (object) ['nombre' => 'Dique Inventado 433', 'direccion' => 'Calle 1', 'telefono' => 2914550000];
+        $this->assertTrue(ConsultoriosReglas::mismosDatos($fila, ['nombre' => 'Dique Inventado 433', 'direccion' => 'Calle 1', 'telefono' => '2914550000']));
+        $this->assertFalse(ConsultoriosReglas::mismosDatos($fila, ['nombre' => 'Dique inventado 433', 'direccion' => 'Calle 1', 'telefono' => '2914550000']), 'mayúsculas cuentan');
+        $this->assertFalse(ConsultoriosReglas::mismosDatos($fila, ['nombre' => 'Dique Inventado 433', 'direccion' => 'Calle 2', 'telefono' => '2914550000']));
+        $this->assertFalse(ConsultoriosReglas::mismosDatos($fila, ['nombre' => 'Dique Inventado 433', 'direccion' => 'Calle 1', 'telefono' => '0']));
+        $this->assertTrue(ConsultoriosReglas::mismosDatos(['nombre' => 'A', 'direccion' => 'B', 'telefono' => '0'], ['nombre' => 'A', 'direccion' => 'B', 'telefono' => '0']));
+        $this->assertTrue(ConsultoriosReglas::mismosDatos(['nombre' => 'A', 'direccion' => 'B', 'telefono' => null], ['nombre' => 'A', 'direccion' => 'B', 'telefono' => '0']), 'sin teléfono = 0');
+    }
+
+    public function testElMensajeDeInactivo()
+    {
+        $this->assertSame('El consultorio está inactivo: activalo para cambiar sus datos, el estilo o el ícono.', ConsultoriosReglas::MENSAJE_INACTIVO_AL_EDITAR);
+    }
 }
+
